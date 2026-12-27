@@ -2,7 +2,7 @@
 
 A memory-safe Rust + Slint rewrite of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`), engineered for **GrapheneOS** on Android 17+ (`SDK 37`, verified on Google Pixel 10 Pro) with zero Google Play Services dependencies.
 
-The original upstream Kotlin implementation in [`../app/`](../app/) remains 100% intact for side-by-side reference. The Rust application uses package ID `digital.ventral.ips.rust` and lives in [`rust/`](./) + [`../android-rust/`](../android-rust/).
+The application uses package ID `digital.ventral.ips.rust` and is implemented as a **100% pure-Rust codebase** (`android:hasCode="false"`, zero Kotlin/Java source files, zero Gradle scripts, and zero `.dex` bytecode) across [`rust/`](./) and [`../android-rust/`](../android-rust/).
 
 ---
 

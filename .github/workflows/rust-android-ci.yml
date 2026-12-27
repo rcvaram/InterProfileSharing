@@ -57,11 +57,11 @@ jobs:
           workspaces: |
             rust -> target
 
-      - name: Verify zero handwritten Kotlin or Java in Rust application
+      - name: Verify zero Kotlin, Java, or Gradle files anywhere in repository
         run: |
-          found="$(find rust android-rust -type f \( -name '*.kt' -o -name '*.java' \))"
+          found="$(find . -not -path './.git/*' -type f \( -name '*.kt' -o -name '*.java' -o -name '*.kts' -o -name '*.jar' \))"
           if [ -n "$found" ]; then
-            echo "ERROR: Handwritten Kotlin/Java source files found in pure-Rust application:"
+            echo "ERROR: Unwanted Kotlin/Java/Gradle files found in repository:"
             echo "$found"
             exit 1
           fi
