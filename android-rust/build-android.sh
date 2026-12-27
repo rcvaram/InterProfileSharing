@@ -81,20 +81,21 @@ mkdir -p "$(dirname "$SO_PATH")"
 cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$SO_PATH"
 "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$SO_PATH"
 
-# Slint/Skia may dynamically depend on the Android NDK's libc++ runtime.
-# Package it when the ELF declares the dependency; otherwise Android cannot load the library.
+# Slint/Skia may leave C++ STL symbols dynamically unresolved even when the
+# final ELF has no DT_NEEDED entry for libc++_shared.so. Package the NDK runtime
+# whenever either the ELF declares it or undefined libc++ symbols require it.
 NEEDED_LIBS="$("$TOOLCHAIN/bin/llvm-readelf" -d "$SO_PATH" | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')"
-if printf '%s\n' "$NEEDED_LIBS" | grep -Fxq 'libc++_shared.so'; then
+UNDEF_STL="$("$TOOLCHAIN/bin/llvm-nm" -u -D "$SO_PATH" | grep '_ZNSt6' || true)"
+if printf '%s\n' "$NEEDED_LIBS" | grep -Fxq 'libc++_shared.so' || [ -n "$UNDEF_STL" ]; then
     LIBCXX_SHARED="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
     if [ ! -f "$LIBCXX_SHARED" ]; then
-        echo "ERROR: ELF requires libc++_shared.so but the NDK runtime was not found: $LIBCXX_SHARED" >&2
+        echo "ERROR: C++ STL symbols require libc++_shared.so but the NDK runtime was not found: $LIBCXX_SHARED" >&2
         exit 1
     fi
     cp "$LIBCXX_SHARED" "$STAGE_DIR/apk_root/lib/arm64-v8a/libc++_shared.so"
-    echo "Packaged NDK libc++ runtime required by libips_slint_ui.so"
+    echo "Packaged NDK libc++ runtime for libips_slint_ui.so"
 fi
 
-UNDEF_STL="$("$TOOLCHAIN/bin/llvm-nm" -u -D "$SO_PATH" | grep '_ZNSt6' || true)"
 if [ -n "$UNDEF_STL" ]; then
     if [ ! -f "$STAGE_DIR/apk_root/lib/arm64-v8a/libc++_shared.so" ]; then
         echo "ERROR: C++ STL symbols are unresolved and no libc++_shared.so dependency was packaged:" >&2
