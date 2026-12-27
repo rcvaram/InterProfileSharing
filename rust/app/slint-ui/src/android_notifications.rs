@@ -99,9 +99,7 @@ pub fn has_post_notifications_permission(env: &mut JNIEnv<'_>, ctx: &JObject<'_>
 pub fn ensure_channel(env: &mut JNIEnv<'_>, ctx: &JObject<'_>) -> Result<(), String> {
     let nm = get_notification_manager(env, ctx)?;
     let id_j = env.new_string(CHANNEL_ID).map_err(|e| e.to_string())?;
-    let name_j = env
-        .new_string("ProfileBridge")
-        .map_err(|e| e.to_string())?;
+    let name_j = env.new_string("ProfileBridge").map_err(|e| e.to_string())?;
     let desc_j = env
         .new_string("Cross-profile sharing status and incoming items")
         .map_err(|e| e.to_string())?;
