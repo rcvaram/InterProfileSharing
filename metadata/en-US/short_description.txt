@@ -1,1 +1,1 @@
-Easily share media and text between Android user profiles
+Private, local sharing between isolated Android profiles
