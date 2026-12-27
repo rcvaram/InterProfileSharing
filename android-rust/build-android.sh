@@ -60,6 +60,22 @@ echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, relea
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/var/tmp}/profilebridge-apk.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
+# Release automation can inject a version without modifying the tracked manifest.
+MANIFEST_PATH="$REPO_ROOT/android-rust/AndroidManifest.xml"
+if [ -n "${VERSION_NAME:-}" ] || [ -n "${VERSION_CODE:-}" ]; then
+    : "${VERSION_NAME:?VERSION_NAME is required when overriding the Android version}"
+    : "${VERSION_CODE:?VERSION_CODE is required when overriding the Android version}"
+    if ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+        echo "ERROR: VERSION_CODE must be a positive integer" >&2
+        exit 1
+    fi
+    sed \
+        -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$VERSION_CODE\"/" \
+        -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VERSION_NAME\"/" \
+        "$MANIFEST_PATH" > "$STAGE_DIR/AndroidManifest.xml"
+    MANIFEST_PATH="$STAGE_DIR/AndroidManifest.xml"
+fi
+
 SO_PATH="$STAGE_DIR/apk_root/lib/arm64-v8a/libips_slint_ui.so"
 mkdir -p "$(dirname "$SO_PATH")"
 cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$SO_PATH"
@@ -110,7 +126,7 @@ APKSIGNER="$BUILD_TOOLS/apksigner"
 
 AAPT_LINK_ARGS=(
     -I "$ANDROID_JAR"
-    --manifest "$REPO_ROOT/android-rust/AndroidManifest.xml"
+    --manifest "$MANIFEST_PATH"
     -o "$STAGE_DIR/base.apk"
     "$STAGE_DIR/res.zip"
 )
@@ -119,11 +135,11 @@ if [ "$BUILD_TYPE" = "Debug" ]; then
 fi
 "$AAPT2" link "${AAPT_LINK_ARGS[@]}"
 
-# Normalize mtime & strip extra zip attributes (-X) for deterministic uncompressed .so packaging
-TZ=UTC touch -t 198001010000.00 "$SO_PATH"
+# Normalize mtime & strip extra zip attributes (-X) for deterministic uncompressed native libraries.
+find "$STAGE_DIR/apk_root/lib/arm64-v8a" -type f -name '*.so' -exec touch -t 198001010000.00 {} +
 (
     cd "$STAGE_DIR/apk_root"
-    TZ=UTC zip -q -X -0 "$STAGE_DIR/base.apk" lib/arm64-v8a/libips_slint_ui.so
+    TZ=UTC zip -q -X -0 "$STAGE_DIR/base.apk" lib/arm64-v8a/*.so
 )
 
 echo "=== [3/4] Enforcing 16 KB APK page alignment & verifying zero DEX bytecode ==="
