@@ -84,7 +84,7 @@ cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$S
 # Slint/Skia may dynamically depend on the Android NDK's libc++ runtime.
 # Package it when the ELF declares the dependency; otherwise Android cannot load the library.
 NEEDED_LIBS="$("$TOOLCHAIN/bin/llvm-readelf" -d "$SO_PATH" | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')"
-if printf '%s\\n' "$NEEDED_LIBS" | grep -Fxq 'libc++_shared.so'; then
+if printf '%s\n' "$NEEDED_LIBS" | grep -Fxq 'libc++_shared.so'; then
     LIBCXX_SHARED="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
     if [ ! -f "$LIBCXX_SHARED" ]; then
         echo "ERROR: ELF requires libc++_shared.so but the NDK runtime was not found: $LIBCXX_SHARED" >&2
@@ -104,11 +104,11 @@ if [ -n "$UNDEF_STL" ]; then
     EXPORTED_STL="$("$TOOLCHAIN/bin/llvm-nm" --defined-only -D "$STAGE_DIR/apk_root/lib/arm64-v8a/libc++_shared.so")"
     while IFS= read -r symbol; do
         [ -z "$symbol" ] && continue
-        if ! printf '%s\\n' "$EXPORTED_STL" | grep -Fq "$symbol"; then
+        if ! printf '%s\n' "$EXPORTED_STL" | grep -Fq "$symbol"; then
             echo "ERROR: C++ STL symbol is not exported by bundled libc++_shared.so: $symbol" >&2
             exit 1
         fi
-    done < <(printf '%s\\n' "$UNDEF_STL" | awk '{print $NF}')
+    done < <(printf '%s\n' "$UNDEF_STL" | awk '{print $NF}')
 fi
 READELF_PHDRS="$("$TOOLCHAIN/bin/llvm-readelf" -l "$SO_PATH")"
 if ! printf '%s\n' "$READELF_PHDRS" | grep -E 'LOAD.*0x(4000|10000)' >/dev/null; then
