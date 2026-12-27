@@ -1,6 +1,6 @@
-# Inter Profile Sharing — Rust Workspace Guide
+# ProfileBridge — Rust Workspace Guide
 
-This directory contains the Cargo workspace for **Inter Profile Sharing (`digital.ventral.ips.rust`)** — a 100% pure-Rust + Slint rewrite of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`) targeting **GrapheneOS** (Android 17+ / `SDK 37`, verified on Google Pixel 10 Pro).
+This directory contains the Cargo workspace for **ProfileBridge (`digital.ventral.ips.rust`)** — a 100% pure-Rust + Slint rewrite of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`) targeting **GrapheneOS** (Android 17+ / `SDK 37`, verified on Google Pixel 10 Pro).
 
 For full end-user setup and troubleshooting instructions, see the root [`../README.md`](../README.md).
 
@@ -13,7 +13,7 @@ rust/
 ├── Cargo.toml                  # Workspace manifest (GPL-3.0-or-later, edition 2021, MSRV 1.82)
 ├── rust-toolchain.toml         # Pinned Rust 1.101.0 (rustfmt, clippy, aarch64-linux-android)
 ├── crates/
-│   ├── ips-protocol/           # Protocol v1, version negotiation, bounded IPSF framing, streaming SHA-256
+│   ├── ips-protocol/           # Protocol v1, version negotiation, bounded ProfileBridge framing, streaming SHA-256
 │   ├── ips-crypto/             # Argon2id v0x13 KDF, X25519+PSK mutual auth, directional ChaCha20-Poly1305 stream & envelopes
 │   ├── ips-core/               # Thread-safe ShareRegistry, filename sanitization, 300 MiB MIME grouping, atomic `.ips-part-*` writes
 │   └── ips-transport/          # Multi-transport traits: GrapheneOsLoopbackTransport, UserMediatedBundleTransport, StandardAndroidTransport (Release 2)
