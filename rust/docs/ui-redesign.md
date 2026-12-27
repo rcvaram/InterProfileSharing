@@ -48,7 +48,7 @@ Navigation: two destinations, **Share** (default) and **Settings** (app-bar acti
 
 ### Share (portrait)
 ```
-Inter Profile Sharing                [Settings]
+ProfileBridge                [Settings]
 Authenticated encryption on / off
 ───────────────────────────────────────────────
 [● Status banner: engine title + detail  (Fix in Settings)]
