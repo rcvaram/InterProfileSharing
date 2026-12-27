@@ -5,7 +5,7 @@
 
 **ProfileBridge** enables fast, offline, cryptographically authenticated sharing of **files, text, links, and clipboard contents** between isolated Android user profiles on **GrapheneOS** — without cloud services, external servers, USB drives, or Google Play Services.
 
-This repository (`rust-migration`) is a **100% pure-Rust + Slint** implementation of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`), verified on **Google Pixel 10 Pro (`blazer`, GrapheneOS Android 17 / SDK 37)**.
+This repository is a **100% pure-Rust + Slint** implementation of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`), verified on **Google Pixel 10 Pro (`blazer`, GrapheneOS Android 17 / SDK 37)**.
 
 - **Zero Kotlin or Java source files** anywhere in the repository (enforced in CI).
 - **Zero Gradle scripts or JVM bytecode** (`android:hasCode="false"`, **0 `.dex` files** in the packaged APK).
