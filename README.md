@@ -35,7 +35,8 @@ This repository is a **100% pure-Rust + Slint** implementation of [VentralDigita
 ```text
 .
 ├── .github/workflows/
-│   └── rust-android-ci.yml         # CI: enforces 0 .kt/.java/.kts/.jar, Rust tests/Clippy, desktop & 0-DEX APK builds
+│   ├── rust-android-ci.yml         # CI: Rust tests/Clippy, desktop & 0-DEX APK builds
+│   └── android-release.yml         # Main-branch SemVer release: signed ARM64 APK + GitHub Release
 ├── android-rust/                   # Declarative pure-Rust Android APK packaging (android:hasCode="false")
 │   ├── AndroidManifest.xml         # Built-in android.app.NativeActivity + .ShareReceiverActivity alias
 │   ├── build-android.sh            # NDK r30 locked build + aapt2 + zipalign -P 16 + apksigner
@@ -58,6 +59,10 @@ This repository is a **100% pure-Rust + Slint** implementation of [VentralDigita
 ```
 
 ---
+
+## Release process
+
+Releases are created from `main` after a pull request is merged. The Android release workflow increments the patch component of the latest `vMAJOR.MINOR.PATCH` tag, builds and verifies a signed ARM64 APK, and publishes it as a GitHub Release. The workflow requires the production signing secrets documented in the repository's Actions settings. Protect `main` with pull-request and required-CI rules; do not push directly to it.
 
 ## Building from Source
 
