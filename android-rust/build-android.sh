@@ -8,7 +8,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 
-NDK_VERSION="${NDK_VERSION:-28.2.13676358}"
+NDK_VERSION="${NDK_VERSION:-30.0.16248370}"
 export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$NDK_VERSION}"
 
 if [ ! -d "$ANDROID_NDK_ROOT" ]; then
@@ -33,6 +33,11 @@ JNI_DIR="$REPO_ROOT/android-rust/rust-app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$JNI_DIR"
 cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$JNI_DIR/libips_slint_ui.so"
 "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$JNI_DIR/libips_slint_ui.so"
+if "$TOOLCHAIN/bin/llvm-nm" -u -D "$JNI_DIR/libips_slint_ui.so" | grep -q '_ZNSt6'; then
+    echo "ERROR: Unresolved C++ STL symbols in libips_slint_ui.so:" >&2
+    "$TOOLCHAIN/bin/llvm-nm" -u -D "$JNI_DIR/libips_slint_ui.so" | grep '_ZNSt6' >&2
+    exit 1
+fi
 ls -lh "$JNI_DIR/libips_slint_ui.so"
 
 echo "=== [2/3] Packaging Android APK (digital.ventral.ips.rust) ==="
