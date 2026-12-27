@@ -28,6 +28,7 @@
 | `SEC-06` | Unverified / non-atomic downloads into `Downloads` | Receiver writes to `MediaStore.Downloads` with `IS_PENDING = 1` (or `.ips-part-*` sibling temp file on host), verifies exact byte count + **SHA-256** + `fsync`, and deletes the pending entry on any error |
 | `SEC-07` | Path traversal risk on untrusted filenames | `ips_core::sanitize_filename` strips separators, control chars, leading dots, and `..` (verified via `proptest`); `android_content::open_detached_read_fd` enforces canonical path containment inside `noBackupFilesDir/share_staging/` |
 | `SEC-08` | Deprecated `EncryptedSharedPreferences` dependency | Zero Kotlin/Java or third-party Android dependencies (`android:hasCode="false"`, zero `.dex`): 32-byte derived key is wrapped directly from Rust JNI using hardware-backed `AndroidKeyStore` `AES/GCM/NoPadding` (256-bit key, 96-bit IV, 128-bit tag) stored in `noBackupFilesDir` with `android:allowBackup="false"` |
+| `SEC-09` | Silent fallback to transient URIs or swallowed JNI exceptions | `android_content::resolve_and_stage_uri` fails closed on `SecurityException` / I/O errors without ever falling back to an unstaged transient URI; `finalize_jni_result` captures thrown Java exception class names and propagates them as explicit Rust `Err` values to `IpsPureRust` logs and the Slint UI |
 
 ---
 
@@ -53,7 +54,7 @@
 
 1. **Unencrypted Default Mode**: For upstream UX parity, fresh installs start with `encryption_enabled = false` until the user sets a Sharing Password (`>= 8` characters, automatically enabling encryption). Users sharing sensitive data on devices with untrusted apps granted `Network` permission **should configure a Sharing Password in Settings** on each participating profile.
 2. **Manual ADB Permission Grant on Android 17+**: Because GrapheneOS / Android 17 enforces kernel eBPF UID isolation on `127.0.0.1` and `INTERACT_ACROSS_USERS` is a `signature|privileged|development` permission, users must grant it once via ADB (`./android-rust/grant-grapheneos-permissions.sh <uid1> <uid2>`). The app never attempts to bypass Android sandbox or SELinux policies.
-3. **GrapheneOS Background Profile Freezing**: If a sending profile's background execution is restricted by the OS while switched out for an extended period, transfers may be interrupted; `ServerLifecycleMonitor` detects unexpected kills within 5 minutes and posts actionable guidance to enable background usage for the sending profile.
+3. **Pure-Rust Activity Process Lifecycle (`android:hasCode="false"`)**: Because AOSP provides no `NativeService` class without DEX bytecode, the `127.0.0.1` server runs inside the `android.app.NativeActivity` process rather than a DEX `ForegroundService`. Users should keep **IPS (Rust)** open in recents when switching profiles and enable background usage for profiles sending large files; `ServerLifecycleMonitor` detects unexpected background kills within 5 minutes and posts actionable guidance.
 4. **Release 2 Boundary**: Compatibility with stock Google Android or OEM distributions on Android 17+ has **not** been tested or claimed in Release 1.
 
 ---

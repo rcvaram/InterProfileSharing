@@ -1,16 +1,17 @@
-# Inter Profile Sharing — Rust + Slint (Release 1: GrapheneOS)
+# Inter Profile Sharing — Rust Workspace Guide
 
-A memory-safe Rust + Slint rewrite of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`), engineered for **GrapheneOS** on Android 17+ (`SDK 37`, verified on Google Pixel 10 Pro) with zero Google Play Services dependencies.
+This directory contains the Cargo workspace for **Inter Profile Sharing (`digital.ventral.ips.rust`)** — a 100% pure-Rust + Slint rewrite of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`) targeting **GrapheneOS** (Android 17+ / `SDK 37`, verified on Google Pixel 10 Pro).
 
-The application uses package ID `digital.ventral.ips.rust` and is implemented as a **100% pure-Rust codebase** (`android:hasCode="false"`, zero Kotlin/Java source files, zero Gradle scripts, and zero `.dex` bytecode) across [`rust/`](./) and [`../android-rust/`](../android-rust/).
+For full end-user setup and troubleshooting instructions, see the root [`../README.md`](../README.md).
 
 ---
 
-## Architecture
+## Workspace Layout
 
-```
+```text
 rust/
-├── rust-toolchain.toml         # Pinned Rust 1.101.0 + aarch64-linux-android target
+├── Cargo.toml                  # Workspace manifest (GPL-3.0-or-later, edition 2021, MSRV 1.82)
+├── rust-toolchain.toml         # Pinned Rust 1.101.0 (rustfmt, clippy, aarch64-linux-android)
 ├── crates/
 │   ├── ips-protocol/           # Protocol v1, version negotiation, bounded IPSF framing, streaming SHA-256
 │   ├── ips-crypto/             # Argon2id v0x13 KDF, X25519+PSK mutual auth, directional ChaCha20-Poly1305 stream & envelopes
@@ -23,105 +24,49 @@ rust/
     ├── android-17-transport-investigation.md
     ├── grapheneos-transport-results.md
     ├── implementation-plan.md
+    ├── kotlin-usage-audit.md
+    ├── option-a-java-android-host-migration-plan.md
+    ├── rust-only-android-migration-plan.md
     └── security-review.md
 
-android-rust/                   # Pure-Rust APK packaging (`android:hasCode="false"`, 0 Kotlin/Java/DEX)
-├── AndroidManifest.xml         # OS-built-in `android.app.NativeActivity` (`MAIN`, `SEND`, `SEND_MULTIPLE`)
+../android-rust/                # Pure-Rust APK packaging (`android:hasCode="false"`, 0 Kotlin/Java/Gradle/DEX)
+├── AndroidManifest.xml         # OS-built-in `android.app.NativeActivity` + `.ShareReceiverActivity` alias
 ├── build-android.sh            # 16 KB-aligned NDK r30 cross-compile + `aapt2` / `zipalign -P 16` / `apksigner`
 ├── grant-grapheneos-permissions.sh
 └── res/                        # Declarative XML strings & launcher shortcuts only
 ```
 
-### Key Security & Reliability Improvements over Upstream v1.2
+---
 
-| Area | Upstream Kotlin (`v1.2`) | Rust + Slint (`Release 1`) |
-|---|---|---|
-| Password KDF | Custom 2-round SHA-256 (`EncryptionUtils.kt`) | **Argon2id v0x13** (`m=64 MiB, t=3, p=1`), hardware-wrapped in `AndroidKeyStore` AES-256-GCM |
-| Peer Authentication | None when unencrypted; unauthenticated `SHUTDOWN` DoS | Ephemeral **X25519 + PSK mutual HMAC-SHA256** handshake; strict zero-downgrade mode binding |
-| Stream Encryption | Unframed single-shot or raw AES-GCM without sequence AAD | Chunked **ChaCha20-Poly1305** (`EncryptedStream`) with 64-bit monotonic sequence nonces & direction AAD |
-| Framing & Allocation | Unbounded newline/JSON reads & whole-file RAM buffers | `IPSF` 9-byte headers validated *before* allocation (`64 KiB` control cap, `256 KiB` chunk cap) |
-| File Integrity & Atomicity | No end-to-end hash check; partial downloads visible on error | Streaming **SHA-256** verified before `MediaStore.Downloads` `IS_PENDING = 0` or atomic `.ips-part-*` rename |
-| `0`-byte & `.vcf` Streams | Rejected `size == 0` / unknown-length streams | Full support for `Some(0)` empty files and `None` unknown-size streams (e.g. Contacts `.vcf`) |
+## Pure-Rust Android JNI Modules (`app/slint-ui/src/`)
+
+Compiled only on `#[cfg(target_os = "android")]` into `libips_slint_ui.so` (`cdylib`), with **zero** custom Java/Kotlin classes:
+
+- [`app/slint-ui/src/android_jni.rs`](./app/slint-ui/src/android_jni.rs): `android_main` NDK entrypoint, `PureRustAndroidCallbacks`, JNI exception class capture (`finalize_jni_result`), `ACTION_SEND` / `ACTION_SEND_MULTIPLE` (`EXTRA_STREAM` + `ClipData`) routing, `ClipboardManager` integration, `CATEGORY_APP_FILES` launcher resolution, and `IpsPureRust` `logcat` diagnostics.
+- [`app/slint-ui/src/android_keystore.rs`](./app/slint-ui/src/android_keystore.rs): Direct JNI bindings to `java.security.KeyStore` (`AndroidKeyStore`), `KeyGenerator`, `KeyGenParameterSpec$Builder`, and `Cipher` (`AES/GCM/NoPadding`) wrapping the 32-byte Argon2id master key in `noBackupFilesDir/wrapped_master_key_v1.bin`.
+- [`app/slint-ui/src/android_content.rs`](./app/slint-ui/src/android_content.rs): `ContentResolver` metadata queries (`OpenableColumns`), fail-closed URI staging in `noBackupFilesDir/share_staging/`, detached `ParcelFileDescriptor` (`OwnedFd`) zero-copy readers, and verified `MediaStore.Downloads` (`IS_PENDING = 1` + Rust SHA-256 verification).
+- [`app/slint-ui/src/android_notifications.rs`](./app/slint-ui/src/android_notifications.rs): `NotificationChannel`, `Notification$Builder`, `BigTextStyle`, and `PendingIntent.getActivity` (`FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_MULTIPLE_TASK`) action routing.
 
 ---
 
-## Host Prerequisites & Verification
-
-Requires Rust (`1.101.0` via `rustup`), JDK 17+, and Android SDK (`platforms;android-34`, `build-tools;34.0.0`, `ndk;30.0.16248370`).
+## Developer Verification Commands
 
 ```bash
-cd rust
+# Host formatting, 32 unit/integration/proptest tests, and strict Clippy
 cargo fmt --all -- --check
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Cross-target Android Clippy (requires ANDROID_NDK_ROOT pointing to NDK 30.0.16248370)
+cargo clippy -p ips-slint-ui --lib --target aarch64-linux-android -- -D warnings
+
+# Build 16 KB-aligned zero-DEX Debug & Release APKs (run from repo root)
+../android-rust/build-android.sh Debug
+../android-rust/build-android.sh Release
 ```
 
 ---
 
-## Building the GrapheneOS APK
-
-From the repository root:
-
-```bash
-# Debug APK (for local ADB installation & testing)
-./android-rust/build-android.sh Debug
-
-# Reproducible Unsigned Release APK (vcsInfo & Play dependenciesInfo stripped)
-./android-rust/build-android.sh Release
-```
-
-`build-android.sh` enforces:
-1. `cargo build --release --locked` against `Cargo.lock`.
-2. `16 KB` (`0x4000`) ELF `LOAD` segment alignment (`llvm-readelf -l`) required by modern ARM64 Pixel kernels.
-3. Zero unresolved C++ STL dynamic symbols (`llvm-nm -u -D` check for `_ZNSt6`) matching Slint's Skia NDK r30 ABI.
-
-### Optional Release APK Signing
-
-Never commit keystores or passwords to Git. To produce a v2/v3-signed Release APK, provide credentials via environment variables:
-
-```bash
-IPS_KEYSTORE_PATH=/path/to/release.jks \
-IPS_KEYSTORE_PASSWORD="..." \
-IPS_KEY_ALIAS="ips-release" \
-IPS_KEY_PASSWORD="..." \
-./android-rust/build-android.sh Release
-```
-
----
-
-## GrapheneOS Installation & One-Time Cross-Profile Setup
-
-Hardware testing on **Google Pixel 10 Pro (`blazer`, GrapheneOS Android 17 / SDK 37)** proved that Android 17's kernel `netd` eBPF filter drops cross-profile `127.0.0.1` TCP SYN packets unless **every participating profile** holds `android.permission.INTERACT_ACROSS_USERS` and is force-stopped once after granting (see [`docs/grapheneos-transport-results.md`](docs/grapheneos-transport-results.md)).
-
-1. **Install the APK into each participating GrapheneOS profile** (for example Owner `0` and Private `10`):
-   ```bash
-   adb install --user 0 android-rust/dist/ips-rust-debug.apk
-   adb install --user 10 android-rust/dist/ips-rust-debug.apk
-   ```
-   *(Alternatively, install in Owner and use GrapheneOS **Owner -> Settings -> System -> Users -> \<Profile\> -> Install available apps**.)*
-
-2. **Grant symmetric cross-profile loopback permission via ADB**:
-   ```bash
-   ./android-rust/grant-grapheneos-permissions.sh 0 10
-   ```
-   If you forget this step, **IPS (Rust)** detects the missing grant on Android 17+, displays a red **"Cross-Profile Loopback Permission Required"** banner with a one-tap **Copy ADB Command** button, and refuses to leave partial/staged files behind.
-
-3. **GrapheneOS Per-App Toggles**:
-   - Keep **Network** enabled (`127.0.0.1` AF_INET sockets require Android's `INTERNET` / `inet` GID; the app never binds `0.0.0.0` or connects to external hosts).
-   - Allow **Notifications** when prompted so incoming share actions (`Copy to Clipboard`, `Add to Downloads`, `Download & Share…`, `Stop Sharing`) appear.
-   - Enable **App Info -> App battery usage -> Allow background usage** in profiles that send large files while switched into the background.
-
----
-
-## Platform Scope
-
-- **Release 1 (Current)**: Validated specifically for **GrapheneOS** (`GrapheneOsLoopbackTransport` + `UserMediatedBundleTransport` encrypted offline bundle engine).
-- **Release 2 (Planned)**: Stock Google Android and other Android 17+ distributions (`StandardAndroidTransport`) will be evaluated separately without compromising GrapheneOS security boundaries.
-
----
-
-## License & Attribution
+## License
 
 Licensed under **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [`../LICENSE`](../LICENSE).
-
-Based on the original [InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) Android application by **Ventral Digital**.

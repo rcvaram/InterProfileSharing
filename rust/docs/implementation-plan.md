@@ -13,11 +13,11 @@ Only after Release 1 is stable on GrapheneOS, separately evaluate and implement 
 
 ---
 
-## Side-by-Side Package IDs
+## Package IDs & Repository Purity
 
-- Original upstream Kotlin app (untouched): `digital.ventral.ips`
-- M2 GrapheneOS transport probe: `digital.ventral.ips.probe`
-- Release 1 Rust + Slint app: `digital.ventral.ips.rust`
+- Upstream reference baseline (preserved on `main` at `4a5a86c676916a55939628da3594f960c76a2598`; removed from `rust-migration` per pure-Rust objective): `digital.ventral.ips`
+- M2 GrapheneOS transport probe (completed & removed from `rust-migration`; empirical results archived in [`grapheneos-transport-results.md`](grapheneos-transport-results.md)): `digital.ventral.ips.probe`
+- Release 1 Pure-Rust + Slint app (`android:hasCode="false"`, zero Kotlin/Java/Gradle, zero `.dex`): `digital.ventral.ips.rust`
 
 ---
 
@@ -76,8 +76,8 @@ Only after Release 1 is stable on GrapheneOS, separately evaluate and implement 
 - **M3 (Completed)**: `ips-protocol` + `ips-core` implemented with bounded `IPSF` framing, streaming SHA-256, `0`-byte & unknown-size stream support, atomic `.ips-part-*` writes, and `proptest` fuzzing.
 - **M4 (Completed)**: `ips-crypto` implemented with Argon2id v0x13, ephemeral X25519+PSK mutual authentication, directional `ChaCha20-Poly1305` `EncryptedStream`, versioned password envelopes, and `proptest` fuzzing.
 - **M5 (Completed)**: `ips-transport` implemented with `GrapheneOsLoopbackTransport`, `UserMediatedBundleTransport` offline encrypted bundle fallback, `StandardAndroidTransport` Release 2 placeholder, authenticated preemption, and concurrency/timeout bounds.
-- **M6 (Completed & Hardware-Verified — Pure-Rust Path A)**: 100% Rust-only application (`ips-slint-ui` + `android-rust` with `android:hasCode="false"`, zero Kotlin/Java files, zero `.dex` bytecode) packaged directly via `aapt2` / `zipalign -P 16` / `apksigner` with 16 KB ELF alignment (NDK r30) and verified on Pixel 10 Pro.
-- **M7 (Completed)**: Security & memory-hygiene audit ([`security-review.md`](security-review.md)), large-file/interrupted-transfer/fuzz tests, failed-share staging rollback, pinned `rust-toolchain.toml`, reproducible Release APK build config + env-var signing hook, and `android-rust/grant-grapheneos-permissions.sh`.
+- **M6 (Completed & Hardware-Verified — Pure-Rust Path A)**: 100% Rust-only application (`ips-slint-ui` + `android-rust` with `android:hasCode="false"`, zero Kotlin/Java/Gradle files anywhere in repo, zero `.dex` bytecode) packaged directly via `aapt2` / `zipalign -P 16` / `apksigner` with 16 KB ELF alignment (NDK r30) and `.ShareReceiverActivity` `<activity-alias>`. Verified on Pixel 10 Pro (`58021FDCH00730`, GrapheneOS SDK 37) across `0`-byte, `image/png`, `text/x-vcard` `.vcf`, and `2.5 MiB` `content://` shares, fail-closed `SecurityException` rejection, and `STOP_LOCAL` teardown.
+- **M7 (Completed)**: Security & memory-hygiene audit ([`security-review.md`](security-review.md)), large-file/interrupted-transfer/fuzz tests (`32/32` workspace tests), failed-share staging rollback, structured `IpsPureRust` JNI exception diagnostics, pinned `rust-toolchain.toml`, reproducible Release APK build config + env-var signing hook, GitHub Actions CI zero-Kotlin/Java/DEX gate, and `android-rust/grant-grapheneos-permissions.sh`.
 
 ---
 
