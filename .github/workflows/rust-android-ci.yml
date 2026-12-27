@@ -6,6 +6,7 @@ on:
       - main
       - rust-migration
       - branding-polish
+      - release-automation
   pull_request:
     branches:
       - main
