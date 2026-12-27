@@ -57,7 +57,7 @@ echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, relea
     cargo build --release --locked -p ips-slint-ui --lib --target aarch64-linux-android
 )
 
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/var/tmp}/ips-pure-rust-apk.XXXXXX")"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/var/tmp}/profilebridge-apk.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
 SO_PATH="$STAGE_DIR/apk_root/lib/arm64-v8a/libips_slint_ui.so"
