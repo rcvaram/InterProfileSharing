@@ -162,6 +162,8 @@ Because the APK contains **zero Java/Kotlin classes and zero `.dex` bytecode**, 
 
 ## Documentation Index
 
+- [`BRANDING.md`](./BRANDING.md) — ProfileBridge product identity, icon and naming conventions
+
 - [`rust/README.md`](./rust/README.md) — Rust workspace & crate developer guide
 - [`rust/docs/implementation-plan.md`](./rust/docs/implementation-plan.md) — GrapheneOS-first Release 1 roadmap & milestone status
 - [`rust/docs/grapheneos-transport-results.md`](./rust/docs/grapheneos-transport-results.md) — Empirical Android 17 / Pixel 10 Pro cross-profile transport matrix
