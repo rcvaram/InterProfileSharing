@@ -1,0 +1,55 @@
+import { Button, VerticalBox } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "Inter Profile Sharing";
+    preferred-width: 380px;
+    preferred-height: 640px;
+
+    VerticalBox {
+        padding: 20px;
+        spacing: 12px;
+
+        Text {
+            text: "Inter Profile Sharing";
+            font-size: 24px;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "Rust migration prototype";
+            color: #777777;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #dddddd;
+        }
+
+        Text {
+            text: "Transport status: not configured";
+            wrap: word-wrap;
+        }
+
+        Button {
+            text: "Share a file";
+            enabled: false;
+        }
+
+        Button {
+            text: "Share text";
+            enabled: false;
+        }
+
+        Button {
+            text: "Settings";
+            enabled: false;
+        }
+
+        Text {
+            text: "Sharing is disabled until a supported cross-profile transport has been validated.";
+            color: #a05a00;
+            wrap: word-wrap;
+        }
+    }
+}
