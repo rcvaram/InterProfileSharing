@@ -2610,6 +2610,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "ips-protocol",
+ "proptest",
  "sha2",
  "subtle",
  "thiserror 2.0.24",
@@ -2657,9 +2658,13 @@ dependencies = [
 name = "ips-transport"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "ips-core",
  "ips-crypto",
  "ips-protocol",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",

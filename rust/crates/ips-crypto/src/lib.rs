@@ -584,10 +584,9 @@ where
     ))
 }
 
-// Handshake Init exact 76-byte layout? Wait: 4(magic) + 2(min) + 2(max) + 1(auth) + 3(pad) + 32(pk) + 32(nonce) = 76!
-// Let's keep HANDSHAKE_INIT_LEN = 76? Wait: 4+2+2 = 8; if we pack auth into a u8 and have 3 pad bytes, total is 76!
-// Let's adjust HANDSHAKE_INIT_LEN to 76 cleanly — wait: let's check our constant above (`HANDSHAKE_INIT_LEN = 72` had no room for 12+64=76!).
-// Good thing we wrote helper functions! Let's make HANDSHAKE_INIT_LEN = 76 right in this file!
+// Handshake Init wire layout (76 bytes):
+// [0..4] "IPSH", [4..6] min_ver, [6..8] max_ver, [8] auth_flag, [9..12] reserved(0),
+// [12..44] X25519 ephemeral client public key, [44..76] 256-bit client random nonce.
 fn encode_handshake_init(
     min_ver: u16,
     max_ver: u16,
@@ -1220,5 +1219,102 @@ mod tests {
         );
         let reflect_err = reflected_reader.read(&mut out).await.unwrap_err();
         assert_eq!(reflect_err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn large_four_mib_stream_and_truncation_detection() {
+        let psk = Arc::new(
+            KeyMaterial::derive_pairing_psk("large-stream-passphrase", FAST_TEST_PARAMS).unwrap(),
+        );
+        let mode = SecurityMode::Authenticated(psk);
+
+        // 4 MiB + 1779 bytes crosses >64 EncryptedStream AEAD records and >16 IPSF data chunks
+        let size = 4 * 1024 * 1024 + 1779;
+        let payload: Vec<u8> = (0..size).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
+        let expected_copy = payload.clone();
+
+        let (c_raw, s_raw) = tokio::io::duplex(128 * 1024);
+        let s_mode = mode.clone();
+        let server_task = tokio::spawn(async move {
+            let (mut s_enc, _) = server_handshake(s_raw, &s_mode).await.unwrap();
+            let mut src = Cursor::new(payload);
+            send_data_stream(&mut src, &mut s_enc, 16 * 1024 * 1024, None)
+                .await
+                .unwrap()
+        });
+
+        let (mut c_enc, _) = client_handshake(c_raw, &mode).await.unwrap();
+        let mut received = Vec::with_capacity(size);
+        let recv_summary = receive_data_stream(
+            &mut c_enc,
+            &mut received,
+            Some(size as u64),
+            16 * 1024 * 1024,
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+
+        let sent_summary = server_task.await.unwrap();
+        assert_eq!(recv_summary, sent_summary);
+        assert_eq!(received, expected_copy);
+
+        // Verify mid-record ciphertext truncation raises UnexpectedEof rather than yielding partial plaintext
+        let key_a = [0x44u8; KEY_LEN];
+        let key_b = [0x55u8; KEY_LEN];
+        let mut raw_wire = Vec::new();
+        {
+            let mut w = EncryptedStream::new(
+                &mut raw_wire,
+                PROTOCOL_VERSION,
+                &key_a,
+                Direction::ClientToServer,
+                &key_b,
+                Direction::ServerToClient,
+            );
+            w.write_all(b"atomic-aead-record-payload").await.unwrap();
+            w.flush().await.unwrap();
+        }
+        raw_wire.truncate(raw_wire.len() - 5);
+        let mut r = EncryptedStream::new(
+            Cursor::new(raw_wire),
+            PROTOCOL_VERSION,
+            &key_b,
+            Direction::ServerToClient,
+            &key_a,
+            Direction::ClientToServer,
+        );
+        let mut buf = vec![0u8; 64];
+        let trunc_err = r.read(&mut buf).await.unwrap_err();
+        assert_eq!(trunc_err.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn fuzz_crypto_parsers_never_panic_on_arbitrary_bytes(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {
+            // 1. Envelope parser (rejects malformed headers before KDF when magic/version/params invalid)
+            let _ = open_password_envelope("fuzz-pw", &bytes, b"aad");
+
+            // 2. Handshake & EncryptedStream record parser on arbitrary untrusted wire bytes
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            rt.block_on(async {
+                let _ = server_handshake(Cursor::new(bytes.clone()), &SecurityMode::Unauthenticated).await;
+
+                let key = [0x99u8; KEY_LEN];
+                let mut enc = EncryptedStream::new(
+                    Cursor::new(bytes),
+                    PROTOCOL_VERSION,
+                    &key,
+                    Direction::ServerToClient,
+                    &key,
+                    Direction::ClientToServer,
+                );
+                let mut sink = [0u8; 256];
+                let _ = enc.read(&mut sink).await;
+            });
+        }
     }
 }

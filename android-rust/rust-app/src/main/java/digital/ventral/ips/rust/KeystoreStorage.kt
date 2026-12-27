@@ -88,9 +88,14 @@ object KeystoreStorage {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, hwKey, GCMParameterSpec(GCM_TAG_BITS, iv))
             val plain = cipher.doFinal(ciphertext)
-            if (plain.size == 32) plain else null
+            if (plain.size == 32) {
+                plain
+            } else {
+                plain.fill(0)
+                null
+            }
         } catch (t: Throwable) {
-            Log.e(TAG, "Failed unwrapping master key from AndroidKeyStore", t)
+            Log.e(TAG, "Failed unwrapping master key from AndroidKeyStore (${t.javaClass.simpleName})")
             null
         }
     }

@@ -109,12 +109,15 @@ impl PlatformCallbacks for AndroidPlatformCallbacks {
                 return Ok(None);
             }
             let jarr = JByteArray::from(arr_obj);
-            let bytes = env.convert_byte_array(&jarr).map_err(|e| e.to_string())?;
+            let mut bytes = env.convert_byte_array(&jarr).map_err(|e| e.to_string())?;
             if bytes.len() != 32 {
-                return Err(format!("invalid stored master key length {}", bytes.len()));
+                let bad_len = bytes.len();
+                zeroize::Zeroize::zeroize(&mut bytes);
+                return Err(format!("invalid stored master key length {bad_len}"));
             }
             let mut key = [0u8; 32];
             key.copy_from_slice(&bytes);
+            zeroize::Zeroize::zeroize(&mut bytes);
             Ok(Some(key))
         })
     }

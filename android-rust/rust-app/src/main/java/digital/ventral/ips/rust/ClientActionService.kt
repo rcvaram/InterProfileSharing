@@ -360,7 +360,7 @@ class ClientActionService : Service() {
             committed = true
             destUri
         } catch (t: Throwable) {
-            Log.e(TAG, "Error saving verified download $safeName", t)
+            Log.e(TAG, "Error saving verified download (${t.javaClass.simpleName})")
             null
         } finally {
             if (!committed && destUri != null) {

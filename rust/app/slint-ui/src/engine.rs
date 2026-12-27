@@ -487,30 +487,36 @@ impl AppEngine {
             });
             let engine_weak = Arc::downgrade(self);
 
-            let srv = self
-                .runtime
-                .block_on(ips_transport::start_loopback_server(
-                    &transport,
-                    self.registry.clone(),
-                    opener,
-                    ServerConfig {
-                        security_mode: mode,
-                        max_transfer_bytes: max_bytes,
-                        preempt_existing: true,
-                    },
-                    move || {
-                        if let Some(eng) = engine_weak.upgrade() {
-                            let _ = eng.registry.clear();
-                            if let Ok(mut st) = eng.state.lock() {
-                                st.lifecycle_monitor.record_clean_stop();
-                            }
-                            eng.persist_state();
-                            eng.callbacks.stop_foreground_server_service();
-                            eng.notify_ui_refresh();
+            let srv = match self.runtime.block_on(ips_transport::start_loopback_server(
+                &transport,
+                self.registry.clone(),
+                opener,
+                ServerConfig {
+                    security_mode: mode,
+                    max_transfer_bytes: max_bytes,
+                    preempt_existing: true,
+                },
+                move || {
+                    if let Some(eng) = engine_weak.upgrade() {
+                        let _ = eng.registry.clear();
+                        if let Ok(mut st) = eng.state.lock() {
+                            st.lifecycle_monitor.record_clean_stop();
                         }
-                    },
-                ))
-                .map_err(|e| e.to_string())?;
+                        eng.persist_state();
+                        eng.callbacks.stop_foreground_server_service();
+                        eng.notify_ui_refresh();
+                    }
+                },
+            )) {
+                Ok(s) => s,
+                Err(e) => {
+                    // Roll back staged registry entries & wipe platform share_staging on failed bind/permission check.
+                    let _ = self.registry.clear();
+                    self.callbacks.stop_foreground_server_service();
+                    self.notify_ui_refresh();
+                    return Err(e.to_string());
+                }
+            };
 
             if let Ok(mut guard) = self.running_server.lock() {
                 *guard = Some(srv);
@@ -863,6 +869,8 @@ mod tests {
     struct MockBridge {
         key: Mutex<Option<[u8; 32]>>,
         posted: Mutex<Vec<NotificationPlanItem>>,
+        has_interact_across_users: std::sync::atomic::AtomicBool,
+        stop_service_calls: std::sync::atomic::AtomicUsize,
     }
 
     impl Default for MockBridge {
@@ -870,6 +878,8 @@ mod tests {
             Self {
                 key: Mutex::new(None),
                 posted: Mutex::new(Vec::new()),
+                has_interact_across_users: std::sync::atomic::AtomicBool::new(true),
+                stop_service_calls: std::sync::atomic::AtomicUsize::new(0),
             }
         }
     }
@@ -883,7 +893,9 @@ mod tests {
                 has_internet_permission: true,
                 socket_probe_ok: true,
                 has_notifications_permission: true,
-                has_interact_across_users: true,
+                has_interact_across_users: self
+                    .has_interact_across_users
+                    .load(std::sync::atomic::Ordering::SeqCst),
             }
         }
 
@@ -906,7 +918,10 @@ mod tests {
         fn request_share_clipboard(&self) {}
         fn copy_text_to_clipboard(&self, _label: &str, _text: &str) {}
         fn ensure_foreground_server_service(&self, _summary: &str) {}
-        fn stop_foreground_server_service(&self) {}
+        fn stop_foreground_server_service(&self) {
+            self.stop_service_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         fn clear_active_notifications(&self) {}
         fn has_active_notifications(&self) -> bool {
             false
@@ -1006,5 +1021,31 @@ mod tests {
         eng_b.stop_remote_server().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(80));
         assert!(!eng_a.is_server_running());
+    }
+
+    #[test]
+    fn share_attempt_rolls_back_registry_and_cleans_staging_when_permission_blocked() {
+        let dir = tempfile::tempdir().unwrap();
+        let bridge = Arc::new(MockBridge::default());
+        bridge
+            .has_interact_across_users
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+
+        let eng = AppEngine::new(dir.path().to_path_buf(), bridge.clone(), FAST_KDF).unwrap();
+        assert_eq!(eng.snapshot().readiness_level, "blocked");
+        assert!(!eng.snapshot().transport_enabled);
+
+        let err = eng
+            .share_text("must not linger in registry".into())
+            .unwrap_err();
+        assert!(err.contains("permission is missing"));
+        assert!(!eng.is_server_running());
+        assert!(eng.registry.is_empty().unwrap());
+        assert!(
+            bridge
+                .stop_service_calls
+                .load(std::sync::atomic::Ordering::SeqCst)
+                >= 1
+        );
     }
 }

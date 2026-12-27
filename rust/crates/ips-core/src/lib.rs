@@ -898,4 +898,67 @@ mod tests {
             .collect();
         assert_eq!(remaining, vec!["report.txt"]);
     }
+
+    #[tokio::test]
+    async fn atomic_receive_cleans_temp_on_interrupted_eof_and_numbers_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let payload: Vec<u8> = (0..(256 * 1024 + 333)).map(|i| (i % 239) as u8).collect();
+        let mut src = Cursor::new(payload.clone());
+        let mut wire = Vec::new();
+        send_data_stream(&mut src, &mut wire, 10 * 1024 * 1024, None)
+            .await
+            .unwrap();
+
+        // Simulate abrupt connection drop mid-transfer (halfway through wire frames)
+        let truncated = wire[..wire.len() / 2].to_vec();
+        let mut dropped_reader = Cursor::new(truncated);
+        let drop_err = atomic_receive_to_path(
+            &mut dropped_reader,
+            dir.path(),
+            "backup.tar.zst",
+            Some(payload.len() as u64),
+            10 * 1024 * 1024,
+            None,
+            |_, _| {},
+        )
+        .await;
+        assert!(drop_err.is_err());
+
+        // Directory must still be 100% empty (no `.ips-part-*` leftovers)
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // Two clean transfers with the same filename must not overwrite each other
+        let mut r1 = Cursor::new(wire.clone());
+        let (p1, _) = atomic_receive_to_path(
+            &mut r1,
+            dir.path(),
+            "backup.tar.zst",
+            Some(payload.len() as u64),
+            10 * 1024 * 1024,
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+
+        let mut r2 = Cursor::new(wire);
+        let (p2, _) = atomic_receive_to_path(
+            &mut r2,
+            dir.path(),
+            "backup.tar.zst",
+            Some(payload.len() as u64),
+            10 * 1024 * 1024,
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+
+        assert_ne!(p1, p2);
+        assert_eq!(p1.file_name().unwrap().to_str().unwrap(), "backup.tar.zst");
+        assert_eq!(
+            p2.file_name().unwrap().to_str().unwrap(),
+            "backup.tar (1).zst"
+        );
+    }
 }

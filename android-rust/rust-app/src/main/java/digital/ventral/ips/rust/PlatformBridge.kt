@@ -91,7 +91,7 @@ object PlatformBridge {
         return try {
             UriHelper.openDetachedReadFd(context, uriStr)
         } catch (t: Throwable) {
-            Log.e(TAG, "openUriReadFd failed for $uriStr", t)
+            Log.e(TAG, "openUriReadFd failed (${t.javaClass.simpleName})")
             -1
         }
     }
@@ -163,7 +163,7 @@ object PlatformBridge {
     @JvmStatic
     fun hasActiveNotifications(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
-        return nm.activeNotifications.isNotEmpty()
+        return nm.activeNotifications.any { it.id != INTERRUPTED_NOTIFICATION_ID }
     }
 
     @JvmStatic

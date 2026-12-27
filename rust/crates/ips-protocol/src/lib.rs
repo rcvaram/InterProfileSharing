@@ -779,6 +779,43 @@ mod tests {
         assert!(matches!(recv_err, ProtocolError::RemoteAborted(_)));
     }
 
+    #[tokio::test]
+    async fn unknown_size_vcard_stream_and_midstream_eof_handling() {
+        let vcard = b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:GrapheneOS User\r\nEND:VCARD\r\n".to_vec();
+        let mut src = Cursor::new(vcard.clone());
+        let mut wire = Vec::new();
+        let sent = send_data_stream(&mut src, &mut wire, 65_536, None)
+            .await
+            .unwrap();
+
+        // Unknown upfront size (`expected_size = None`) succeeds when DataEnd SHA-256 matches
+        let mut reader = Cursor::new(wire.clone());
+        let mut out = Vec::new();
+        let recv = receive_data_stream(&mut reader, &mut out, None, 65_536, None, |_, exp| {
+            assert_eq!(exp, None);
+        })
+        .await
+        .unwrap();
+        assert_eq!(recv, sent);
+        assert_eq!(out, vcard);
+
+        // Truncate wire stream before DataEnd frame (simulates sender profile killed mid-transfer)
+        let truncated = wire[..wire.len() - 10].to_vec();
+        let mut trunc_reader = Cursor::new(truncated);
+        let mut trunc_out = Vec::new();
+        let err = receive_data_stream(
+            &mut trunc_reader,
+            &mut trunc_out,
+            None,
+            65_536,
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ProtocolError::Io(_)));
+    }
+
     proptest! {
         #[test]
         fn fuzz_arbitrary_bytes_never_panic_in_frame_or_control_parser(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {

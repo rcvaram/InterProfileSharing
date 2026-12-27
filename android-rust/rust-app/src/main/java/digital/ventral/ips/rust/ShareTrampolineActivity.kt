@@ -80,13 +80,31 @@ class ShareTrampolineActivity : Activity() {
     }
 
     private fun postResultToast(appCtx: android.content.Context, result: String, okMsg: String) {
+        if (result.startsWith("ERR:")) {
+            if (!RustBridge.nativeIsServerRunning(appCtx)) {
+                UriHelper.clearStaging(appCtx)
+            }
+        }
         Handler(Looper.getMainLooper()).post {
             if (result.startsWith("ERR:")) {
-                Toast.makeText(
-                    appCtx,
-                    "Share failed: ${result.removePrefix("ERR:")}",
-                    Toast.LENGTH_LONG
-                ).show()
+                val errBody = result.removePrefix("ERR:")
+                if (errBody.contains("permission is missing", ignoreCase = true)) {
+                    Toast.makeText(
+                        appCtx,
+                        "Cross-profile permission required — see setup card in IPS (Rust).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    val openSetup = Intent(appCtx, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    }
+                    runCatching { appCtx.startActivity(openSetup) }
+                } else {
+                    Toast.makeText(
+                        appCtx,
+                        "Share failed: $errBody",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             } else {
                 Toast.makeText(appCtx, okMsg, Toast.LENGTH_SHORT).show()
             }

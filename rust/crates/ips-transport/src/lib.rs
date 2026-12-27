@@ -1,12 +1,18 @@
-use ips_core::{atomic_receive_to_path, RegisteredShare, ShareRegistry, ShareSource};
+use ips_core::{
+    atomic_receive_to_path, sanitize_filename, validate_share, RegisteredShare, ShareRegistry,
+    ShareSource,
+};
 use ips_crypto::{
-    client_handshake, server_handshake, CryptoError, EncryptedStream, SecurityMode, SessionInfo,
+    client_handshake, open_password_envelope, seal_password_envelope, server_handshake,
+    CryptoError, EncryptedStream, KdfParams, SecurityMode, SessionInfo,
 };
 use ips_protocol::{
     read_request, read_response, receive_data_stream, send_data_stream, write_request,
     write_response, ErrorCode, ProtocolError, Request, Response, ShareKind, SharedItem,
     TransferSummary, DEFAULT_MAX_TRANSFER_BYTES, MAX_TEXT_SHARE_BYTES,
 };
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::io::Cursor;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -233,6 +239,93 @@ impl Transport for StandardAndroidTransport {
     }
 }
 
+const BUNDLE_AAD: &[u8] = b"ips-v1-user-mediated-bundle";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct EncryptedBundlePayload {
+    item: SharedItem,
+    sha256_hex: String,
+    data: Vec<u8>,
+}
+
+/// Offline user-mediated encrypted bundle transport (`TransportKind::UserMediated`).
+/// Wraps a `SharedItem` + raw payload + SHA-256 digest inside a versioned Argon2id +
+/// ChaCha20-Poly1305 AEAD envelope for environments where direct cross-profile sockets are disabled.
+#[derive(Debug, Clone, Default)]
+pub struct UserMediatedBundleTransport {
+    kdf_params: KdfParams,
+}
+
+impl UserMediatedBundleTransport {
+    pub fn with_kdf_params(kdf_params: KdfParams) -> Self {
+        Self { kdf_params }
+    }
+
+    pub fn export_bundle(
+        &self,
+        password: &str,
+        mut item: SharedItem,
+        data: Vec<u8>,
+    ) -> Result<Vec<u8>, TransportError> {
+        item.size_bytes = Some(data.len() as u64);
+        if let Some(raw_name) = &item.display_name {
+            item.display_name = Some(sanitize_filename(raw_name, &item.id));
+        }
+        validate_share(&item).map_err(|e| TransportError::SourceOpen(e.to_string()))?;
+        let sha256_hex = hex::encode(Sha256::digest(&data));
+        let inner = EncryptedBundlePayload {
+            item,
+            sha256_hex,
+            data,
+        };
+        let encoded = serde_json::to_vec(&inner).map_err(|e| TransportError::Protocol(e.into()))?;
+        let sealed = seal_password_envelope(password, self.kdf_params, &encoded, BUNDLE_AAD)?;
+        Ok(sealed)
+    }
+
+    pub fn import_bundle(
+        &self,
+        password: &str,
+        envelope: &[u8],
+    ) -> Result<(SharedItem, Vec<u8>), TransportError> {
+        let opened = open_password_envelope(password, envelope, BUNDLE_AAD)?;
+        let mut parsed: EncryptedBundlePayload =
+            serde_json::from_slice(&opened).map_err(|e| TransportError::Protocol(e.into()))?;
+        if let Some(raw_name) = &parsed.item.display_name {
+            parsed.item.display_name = Some(sanitize_filename(raw_name, &parsed.item.id));
+        }
+        validate_share(&parsed.item).map_err(|e| ProtocolError::Validation(e.to_string()))?;
+        if let Some(expected_sz) = parsed.item.size_bytes {
+            if expected_sz != parsed.data.len() as u64 {
+                return Err(ProtocolError::SizeMismatch {
+                    expected: expected_sz,
+                    actual: parsed.data.len() as u64,
+                }
+                .into());
+            }
+        }
+        let actual_hex = hex::encode(Sha256::digest(&parsed.data));
+        if actual_hex != parsed.sha256_hex {
+            return Err(ProtocolError::IntegrityMismatch {
+                expected: parsed.sha256_hex,
+                actual: actual_hex,
+            }
+            .into());
+        }
+        Ok((parsed.item, parsed.data))
+    }
+}
+
+impl Transport for UserMediatedBundleTransport {
+    fn kind(&self) -> TransportKind {
+        TransportKind::UserMediated
+    }
+
+    fn is_available(&self) -> Result<(), TransportError> {
+        Ok(())
+    }
+}
+
 pub type BoxedAsyncRead = Pin<Box<dyn AsyncRead + Send + Unpin>>;
 
 /// Abstracts opening a `RegisteredShare` into an async byte stream so `ips-transport` remains
@@ -350,7 +443,7 @@ where
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && config.preempt_existing => {
             // Attempt authenticated preemption of the previous profile's server.
             let client = ShareClient::new(transport.clone(), config.security_mode.clone());
-            let _ = client.stop_remote_server().await;
+            let preempt_err = client.stop_remote_server().await.err();
             let mut bound = None;
             for _ in 0..10 {
                 tokio::time::sleep(Duration::from_millis(60)).await;
@@ -361,7 +454,12 @@ where
             }
             match bound {
                 Some(l) => l,
-                None => return Err(TransportError::AddressInUse(addr)),
+                None => {
+                    if let Some(TransportError::Crypto(crypto_err)) = preempt_err {
+                        return Err(TransportError::Crypto(crypto_err));
+                    }
+                    return Err(TransportError::AddressInUse(addr));
+                }
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -1079,5 +1177,161 @@ mod tests {
         assert_eq!(text, "from profile 2");
 
         server2.shutdown_and_join().await;
+    }
+
+    #[tokio::test]
+    async fn preemption_surfaces_crypto_mismatch_when_other_profile_uses_different_password() {
+        let mode1 = test_psk("profile-1-password");
+        let mode2 = test_psk("profile-2-different-password");
+
+        let reg1 = ShareRegistry::new();
+        reg1.add_text("from profile 1".into(), 10).unwrap();
+
+        let server1 = start_loopback_server(
+            &GrapheneOsLoopbackTransport::new(0),
+            reg1,
+            Arc::new(DefaultShareOpener),
+            ServerConfig {
+                security_mode: mode1,
+                max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
+                preempt_existing: false,
+            },
+            || {},
+        )
+        .await
+        .unwrap();
+
+        let port = server1.local_addr().port();
+        let same_port_transport = GrapheneOsLoopbackTransport::new(port);
+
+        let reg2 = ShareRegistry::new();
+        reg2.add_text("from profile 2".into(), 20).unwrap();
+        let err = match start_loopback_server(
+            &same_port_transport,
+            reg2,
+            Arc::new(DefaultShareOpener),
+            ServerConfig {
+                security_mode: mode2,
+                max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
+                preempt_existing: true,
+            },
+            || {},
+        )
+        .await
+        {
+            Ok(_) => panic!("preemption with wrong password must fail"),
+            Err(e) => e,
+        };
+        assert!(matches!(
+            err,
+            TransportError::Crypto(CryptoError::AuthenticationFailed)
+        ));
+        assert!(!server1.is_stopped());
+
+        server1.shutdown_and_join().await;
+    }
+
+    #[tokio::test]
+    async fn unknown_size_vcard_and_concurrent_clients_over_authenticated_loopback() {
+        let src_dir = tempfile::tempdir().unwrap();
+        let dst_dir = tempfile::tempdir().unwrap();
+        let vcf_path = src_dir.path().join("contact.vcf");
+        let vcf_bytes = b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Pixel 10 Pro\r\nEND:VCARD\r\n";
+        tokio::fs::write(&vcf_path, vcf_bytes).await.unwrap();
+
+        let registry = ShareRegistry::new();
+        let vcf_item = registry
+            .add_file(
+                ShareSource::FilePath(vcf_path),
+                "../contact.vcf",
+                Some("text/x-vcard".into()),
+                None, // Unknown size upfront (Contacts provider behavior)
+                500,
+            )
+            .unwrap();
+
+        let mode = test_psk("concurrent-vcard-secret");
+        let server = start_loopback_server(
+            &GrapheneOsLoopbackTransport::new(0),
+            registry,
+            Arc::new(DefaultShareOpener),
+            ServerConfig {
+                security_mode: mode.clone(),
+                max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
+                preempt_existing: false,
+            },
+            || {},
+        )
+        .await
+        .unwrap();
+
+        let port = server.local_addr().port();
+        let client = ShareClient::new(GrapheneOsLoopbackTransport::new(port), mode);
+
+        // Fire 6 concurrent downloads against the bounded semaphore server
+        let mut tasks = Vec::new();
+        for i in 0..6 {
+            let c = client.clone();
+            let id = vcf_item.id.clone();
+            let sub = dst_dir.path().join(format!("c{i}"));
+            tokio::fs::create_dir_all(&sub).await.unwrap();
+            tasks.push(tokio::spawn(async move {
+                c.fetch_file_to_dir(&id, &sub, "fallback.vcf", None, |_, _| {})
+                    .await
+                    .unwrap()
+            }));
+        }
+
+        for t in tasks {
+            let (saved, sum) = t.await.unwrap();
+            assert_eq!(sum.bytes_transferred, vcf_bytes.len() as u64);
+            assert_eq!(tokio::fs::read(&saved).await.unwrap(), vcf_bytes);
+        }
+
+        server.shutdown_and_join().await;
+    }
+
+    #[test]
+    fn user_mediated_encrypted_bundle_round_trip_and_tamper_rejection() {
+        let bundle_tx = UserMediatedBundleTransport::with_kdf_params(FAST_KDF);
+        assert_eq!(bundle_tx.kind(), TransportKind::UserMediated);
+        assert!(bundle_tx.is_available().is_ok());
+
+        let item = SharedItem {
+            id: "bundle-01".into(),
+            created_at_unix_ms: 12345,
+            kind: ShareKind::File,
+            display_name: Some("../../secret.pdf".into()),
+            mime_type: Some("application/pdf".into()),
+            size_bytes: None,
+        };
+        let raw = b"%PDF-1.7-ENCRYPTED-OFFLINE-BUNDLE".to_vec();
+
+        let sealed = bundle_tx
+            .export_bundle("offline-bundle-pass", item, raw.clone())
+            .unwrap();
+
+        // Wrong password rejected
+        assert!(matches!(
+            bundle_tx.import_bundle("wrong-bundle-pass", &sealed),
+            Err(TransportError::Crypto(CryptoError::AuthenticationFailed))
+        ));
+
+        // Tampered ciphertext rejected
+        let mut tampered = sealed.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(matches!(
+            bundle_tx.import_bundle("offline-bundle-pass", &tampered),
+            Err(TransportError::Crypto(CryptoError::AuthenticationFailed))
+        ));
+
+        // Valid import sanitizes filename and verifies SHA-256 + byte length
+        let (restored_item, restored_bytes) = bundle_tx
+            .import_bundle("offline-bundle-pass", &sealed)
+            .unwrap();
+        assert_eq!(restored_item.display_name.as_deref(), Some("secret.pdf"));
+        assert_eq!(restored_item.size_bytes, Some(raw.len() as u64));
+        assert_eq!(restored_bytes, raw);
     }
 }
