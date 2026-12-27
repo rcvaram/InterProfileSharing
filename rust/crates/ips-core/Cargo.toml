@@ -1,0 +1,9 @@
+[package]
+name = "ips-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ips-protocol = { path = "../ips-protocol" }
+thiserror.workspace = true
