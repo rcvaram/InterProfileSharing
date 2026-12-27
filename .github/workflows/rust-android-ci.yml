@@ -1,0 +1,152 @@
+name: Rust and Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - rust-migration
+  pull_request:
+    branches:
+      - main
+      - rust-migration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust checks and standalone desktop build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies for Slint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxcb-randr0-dev \
+            libxcb-xkb-dev \
+            libxcb-cursor-dev \
+            libegl1-mesa-dev \
+            libgl1-mesa-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> target
+
+      - name: Check formatting
+        working-directory: rust
+        run: cargo fmt --all -- --check
+
+      - name: Run all Rust tests
+        working-directory: rust
+        run: cargo test --workspace --locked
+
+      - name: Run Clippy
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build standalone Rust + Slint desktop application
+        working-directory: rust
+        run: cargo build --release --locked -p ips-slint-ui --bin ips-slint-ui
+
+      - name: Verify standalone executable
+        run: |
+          test -x rust/target/release/ips-slint-ui
+          file rust/target/release/ips-slint-ui
+
+      - name: Upload standalone desktop binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ips-rust-desktop-linux
+          path: rust/target/release/ips-slint-ui
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android ARM64 Rust library and APK integration build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;30.0.16248370"
+          yes | sdkmanager --licenses
+
+      - name: Install Rust Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> target
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Rust library and Android debug APK
+        run: |
+          chmod +x android-rust/build-android.sh gradlew
+          NDK_VERSION=30.0.16248370 ./android-rust/build-android.sh Debug
+
+      - name: Verify ARM64 Rust library is packaged in APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find android-rust/rust-app/build/outputs/apk -type f -name '*debug.apk')
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "Expected exactly one debug APK, found ${#apks[@]}"
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+          unzip -l "${apks[0]}" | grep -E 'lib/arm64-v8a/libips_slint_ui\.so$'
+          echo "Verified APK: ${apks[0]}"
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: inter-profile-sharing-android-arm64-debug
+          path: android-rust/rust-app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
