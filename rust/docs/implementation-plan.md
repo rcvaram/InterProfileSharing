@@ -68,5 +68,17 @@ Only after Release 1 is stable on GrapheneOS, separately evaluate and implement 
 
 ---
 
+## Milestone Status Summary
+
+- **M0 & M1 (Completed)**: Upstream baseline `4a5a86c676916a55939628da3594f960c76a2598` built unchanged; full feature & security audit recorded in [`repository-audit.md`](repository-audit.md).
+- **M2 (Completed on Hardware)**: `tools/transport-probe` executed across GrapheneOS profiles (`0`, `10`, `14`) on Google Pixel 10 Pro (`blazer`, GrapheneOS `2026121600`, SDK 37); symmetric `INTERACT_ACROSS_USERS` + `am force-stop` requirement proven and recorded in [`grapheneos-transport-results.md`](grapheneos-transport-results.md).
+- **M3 (Completed)**: `ips-protocol` + `ips-core` implemented with bounded `IPSF` framing, streaming SHA-256, `0`-byte & unknown-size stream support, atomic `.ips-part-*` writes, and `proptest` fuzzing.
+- **M4 (Completed)**: `ips-crypto` implemented with Argon2id v0x13, ephemeral X25519+PSK mutual authentication, directional `ChaCha20-Poly1305` `EncryptedStream`, versioned password envelopes, and `proptest` fuzzing.
+- **M5 (Completed)**: `ips-transport` implemented with `GrapheneOsLoopbackTransport`, `UserMediatedBundleTransport` offline encrypted bundle fallback, `StandardAndroidTransport` Release 2 placeholder, authenticated preemption, and concurrency/timeout bounds.
+- **M6 (Completed & Launch-Verified on Hardware)**: `ips-slint-ui` + `android-rust` (`digital.ventral.ips.rust`) built with 16 KB ELF alignment (NDK r30) and verified launching cleanly with Skia + Slint on Pixel 10 Pro.
+- **M7 (Completed)**: Security & memory-hygiene audit ([`security-review.md`](security-review.md)), large-file/interrupted-transfer/fuzz tests, failed-share staging rollback, pinned `rust-toolchain.toml`, reproducible Release APK build config + env-var signing hook, and `android-rust/grant-grapheneos-permissions.sh`.
+
+---
+
 ## Release 2 (Post-Release 1)
 - Evaluate stock Google Android and other distributions (including general Android 17+ restrictions) without disturbing the validated GrapheneOS implementation.

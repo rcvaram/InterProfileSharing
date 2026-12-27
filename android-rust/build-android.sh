@@ -23,19 +23,25 @@ export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android34-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 
-echo "=== [1/3] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release) ==="
+echo "=== [1/3] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked) ==="
 (
     cd "$REPO_ROOT/rust"
-    cargo build --release -p ips-slint-ui --lib --target aarch64-linux-android
+    cargo build --release --locked -p ips-slint-ui --lib --target aarch64-linux-android
 )
 
 JNI_DIR="$REPO_ROOT/android-rust/rust-app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$JNI_DIR"
 cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$JNI_DIR/libips_slint_ui.so"
 "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$JNI_DIR/libips_slint_ui.so"
-if "$TOOLCHAIN/bin/llvm-nm" -u -D "$JNI_DIR/libips_slint_ui.so" | grep -q '_ZNSt6'; then
+UNDEF_STL="$("$TOOLCHAIN/bin/llvm-nm" -u -D "$JNI_DIR/libips_slint_ui.so" | grep '_ZNSt6' || true)"
+if [ -n "$UNDEF_STL" ]; then
     echo "ERROR: Unresolved C++ STL symbols in libips_slint_ui.so:" >&2
-    "$TOOLCHAIN/bin/llvm-nm" -u -D "$JNI_DIR/libips_slint_ui.so" | grep '_ZNSt6' >&2
+    echo "$UNDEF_STL" >&2
+    exit 1
+fi
+READELF_PHDRS="$("$TOOLCHAIN/bin/llvm-readelf" -l "$JNI_DIR/libips_slint_ui.so")"
+if ! printf '%s\n' "$READELF_PHDRS" | grep -E 'LOAD.*0x(4000|10000)' >/dev/null; then
+    echo "ERROR: libips_slint_ui.so is missing >=16 KB (0x4000) ELF page alignment" >&2
     exit 1
 fi
 ls -lh "$JNI_DIR/libips_slint_ui.so"

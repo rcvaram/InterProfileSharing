@@ -19,11 +19,37 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("IPS_KEYSTORE_PATH")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = System.getenv("IPS_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("IPS_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("IPS_KEY_PASSWORD") ?: ""
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
+    }
+
+    // Omit Google Play encrypted dependency metadata block for F-Droid / GrapheneOS reproducibility.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
