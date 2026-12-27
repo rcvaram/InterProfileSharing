@@ -2,6 +2,7 @@ use crate::android_content::{
     clear_staging, download_verified_to_mediastore, open_detached_read_fd, resolve_and_stage_uri,
     ResolvedShareUri,
 };
+use crate::android_dex_picker::{build_picker_fragment_dex, PICKER_FRAGMENT_CLASS_DOT};
 use crate::android_keystore::{load_master_key, store_master_key};
 use crate::android_notifications::{
     cancel_all_notifications, cancel_notification, ensure_channel, get_notification_manager,
@@ -20,16 +21,23 @@ use crate::MainWindow;
 use ips_core::{format_human_bytes, sanitize_filename};
 use ips_crypto::KdfParams;
 use ips_transport::PlatformTransportStatus;
-use jni::objects::{GlobalRef, JObject, JString, JValue};
-use jni::{JNIEnv, JavaVM};
+use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
+use jni::sys::jint;
+use jni::{JNIEnv, JavaVM, NativeMethod};
 use slint::android::android_activity::{MainEvent, PollEvent};
 use slint::ComponentHandle;
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub const ACTION_SHORTCUT_SHARE_CLIPBOARD: &str = "digital.ventral.ips.rust.action.SHARE_CLIPBOARD";
 pub const ACTION_SHORTCUT_CHECK_SHARES: &str = "digital.ventral.ips.rust.action.CHECK_SHARES";
+
+const PICKER_REQUEST_CODE: i32 = 2002;
+const ACTIVITY_RESULT_OK: i32 = -1;
+const INTENT_FLAG_GRANT_PERSISTABLE_URI: i32 = 0x0000_0040;
+const PICKER_FRAGMENT_TAG: &str = "ips_rust_picker";
 
 static GLOBAL_ENGINE: OnceLock<Arc<AppEngine>> = OnceLock::new();
 static GLOBAL_ANDROID_BRIDGE: OnceLock<Arc<PureRustAndroidCallbacks>> = OnceLock::new();
@@ -55,6 +63,7 @@ struct PureRustAndroidCallbacks {
     app_context: GlobalRef,
     no_backup_dir: PathBuf,
     focused_activity: Mutex<Option<GlobalRef>>,
+    picker_class: Mutex<Option<GlobalRef>>,
 }
 
 impl PureRustAndroidCallbacks {
@@ -70,6 +79,80 @@ impl PureRustAndroidCallbacks {
             .ok()
             .and_then(|g| g.clone())
             .unwrap_or_else(|| self.app_context.clone())
+    }
+
+    /// Loads (once per process) the synthesized `PickerFragment` via the documented
+    /// `InMemoryDexClassLoader` and binds its two native methods with `RegisterNatives`.
+    fn ensure_picker_fragment_class(&self, env: &mut JNIEnv<'_>) -> Result<GlobalRef, String> {
+        let mut guard = self
+            .picker_class
+            .lock()
+            .map_err(|_| "picker class lock poisoned".to_string())?;
+        if let Some(c) = guard.as_ref() {
+            return Ok(c.clone());
+        }
+
+        let dex = build_picker_fragment_dex();
+        let arr = env.byte_array_from_slice(&dex).map_err(|e| e.to_string())?;
+        let arr_obj = JObject::from(arr);
+        let buf = env
+            .call_static_method(
+                "java/nio/ByteBuffer",
+                "wrap",
+                "([B)Ljava/nio/ByteBuffer;",
+                &[JValue::Object(&arr_obj)],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| format!("ByteBuffer.wrap failed: {e}"))?;
+        let parent = env
+            .call_static_method(
+                "java/lang/ClassLoader",
+                "getSystemClassLoader",
+                "()Ljava/lang/ClassLoader;",
+                &[],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| format!("getSystemClassLoader failed: {e}"))?;
+        let loader = env
+            .new_object(
+                "dalvik/system/InMemoryDexClassLoader",
+                "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V",
+                &[JValue::Object(&buf), JValue::Object(&parent)],
+            )
+            .map_err(|e| format!("InMemoryDexClassLoader failed: {e}"))?;
+        let name_j = env
+            .new_string(PICKER_FRAGMENT_CLASS_DOT)
+            .map_err(|e| e.to_string())?;
+        let cls_obj = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&JObject::from(name_j))],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| format!("loadClass(PickerFragment) failed: {e}"))?;
+        let jcls = JClass::from(cls_obj);
+        env.register_native_methods(
+            &jcls,
+            &[
+                NativeMethod {
+                    name: "nativeRunOnUiThread".into(),
+                    sig: "()V".into(),
+                    fn_ptr: native_picker_run_on_ui_thread as *mut c_void,
+                },
+                NativeMethod {
+                    name: "nativeOnPickerResult".into(),
+                    sig: "(IILandroid/content/Intent;)V".into(),
+                    fn_ptr: native_on_picker_result as *mut c_void,
+                },
+            ],
+        )
+        .map_err(|e| format!("RegisterNatives failed: {e}"))?;
+        let global = env.new_global_ref(&jcls).map_err(|e| e.to_string())?;
+        *guard = Some(global.clone());
+        log::info!("Loaded synthesized PickerFragment via InMemoryDexClassLoader");
+        Ok(global)
     }
 
     fn with_env<T, F>(&self, f: F) -> Result<T, String>
@@ -316,10 +399,23 @@ impl PlatformCallbacks for PureRustAndroidCallbacks {
     }
 
     fn request_pick_files(&self) -> Result<String, String> {
-        let res = self.with_focused_context(|env, ctx| {
+        let act_ref = self
+            .focused_activity
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .ok_or_else(|| "Main UI activity is not active".to_string())?;
+
+        let res = self.with_env(|env, _app_ctx| {
+            let act_obj = act_ref.as_obj();
+            if !is_activity_usable(env, act_obj) {
+                return Err("Main UI activity is finishing or destroyed".into());
+            }
+
+            let probe_intent = build_open_document_intent(env)?;
             let pm = env
                 .call_method(
-                    ctx,
+                    act_obj,
                     "getPackageManager",
                     "()Landroid/content/pm/PackageManager;",
                     &[],
@@ -330,105 +426,46 @@ impl PlatformCallbacks for PureRustAndroidCallbacks {
             if pm.is_null() {
                 return Err("PackageManager unavailable".into());
             }
-
-            // 1. Prefer launching GrapheneOS / AOSP Files app (`MAIN` + `CATEGORY_APP_FILES`).
-            let main_j = env
-                .new_string("android.intent.action.MAIN")
-                .map_err(|e| e.to_string())?;
-            let files_intent = env
-                .new_object(
-                    "android/content/Intent",
-                    "(Ljava/lang/String;)V",
-                    &[JValue::Object(&JObject::from(main_j))],
-                )
-                .map_err(|e| e.to_string())?;
-            let cat_j = env
-                .new_string("android.intent.category.APP_FILES")
-                .map_err(|e| e.to_string())?;
-            env.call_method(
-                &files_intent,
-                "addCategory",
-                "(Ljava/lang/String;)Landroid/content/Intent;",
-                &[JValue::Object(&JObject::from(cat_j))],
-            )
-            .map_err(|e| e.to_string())?;
-            env.call_method(
-                &files_intent,
-                "addFlags",
-                "(I)Landroid/content/Intent;",
-                &[JValue::Int(INTENT_FLAG_ACTIVITY_NEW_TASK)],
-            )
-            .map_err(|e| e.to_string())?;
-
-            let resolved_primary = env
+            let resolved = env
                 .call_method(
                     &pm,
                     "resolveActivity",
                     "(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;",
-                    &[JValue::Object(&files_intent), JValue::Int(0)],
+                    &[JValue::Object(&probe_intent), JValue::Int(0)],
                 )
                 .map_err(|e| e.to_string())?
                 .l()
                 .map_err(|e| e.to_string())?;
+            if resolved.is_null() {
+                return Err(
+                    "No Android document picker found; share files via any app's Share menu."
+                        .into(),
+                );
+            }
 
-            let chosen_intent = if !resolved_primary.is_null() {
-                files_intent
-            } else {
-                let dl_j = env
-                    .new_string("android.intent.action.VIEW_DOWNLOADS")
-                    .map_err(|e| e.to_string())?;
-                let dl_intent = env
-                    .new_object(
-                        "android/content/Intent",
-                        "(Ljava/lang/String;)V",
-                        &[JValue::Object(&JObject::from(dl_j))],
-                    )
-                    .map_err(|e| e.to_string())?;
-                env.call_method(
-                    &dl_intent,
-                    "addFlags",
-                    "(I)Landroid/content/Intent;",
-                    &[JValue::Int(INTENT_FLAG_ACTIVITY_NEW_TASK)],
-                )
+            let cls_ref = self.ensure_picker_fragment_class(env)?;
+            let cls_local = env
+                .new_local_ref(cls_ref.as_obj())
                 .map_err(|e| e.to_string())?;
-                let resolved_dl = env
-                    .call_method(
-                        &pm,
-                        "resolveActivity",
-                        "(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;",
-                        &[JValue::Object(&dl_intent), JValue::Int(0)],
-                    )
-                    .map_err(|e| e.to_string())?
-                    .l()
-                    .map_err(|e| e.to_string())?;
-                if resolved_dl.is_null() {
-                    return Err(
-                        "No system Files app found; share files via any app's Share menu.".into(),
-                    );
-                }
-                dl_intent
-            };
+            let jcls = JClass::from(cls_local);
+            let runnable = env
+                .new_object(&jcls, "()V", &[])
+                .map_err(|e| format!("PickerFragment.<init> failed: {e}"))?;
 
             env.call_method(
-                ctx,
-                "startActivity",
-                "(Landroid/content/Intent;)V",
-                &[JValue::Object(&chosen_intent)],
+                act_obj,
+                "runOnUiThread",
+                "(Ljava/lang/Runnable;)V",
+                &[JValue::Object(&runnable)],
             )
-            .map_err(|e| format!("startActivity failed: {e}"))?;
+            .map_err(|e| format!("runOnUiThread failed: {e}"))?;
 
-            show_toast(
-                env,
-                ctx,
-                "Long-press file(s) -> tap Share -> IPS (Rust)",
-                true,
-            );
-            Ok("Opened Files app: select file(s) -> tap Share -> IPS (Rust).".to_string())
+            Ok("Select one or multiple files to share…".to_string())
         });
 
         match &res {
-            Ok(_) => log::info!("Launched system Files app for Share Sheet file selection"),
-            Err(err) => log::error!("Failed launching system Files app: {err}"),
+            Ok(_) => log::info!("Dispatched pure-Rust ACTION_OPEN_DOCUMENT picker to UI thread"),
+            Err(err) => log::error!("Failed dispatching pure-Rust document picker: {err}"),
         }
         res
     }
@@ -640,6 +677,320 @@ fn share_clipboard_from_focused_context(
     Ok(last_summary)
 }
 
+fn is_activity_usable(env: &mut JNIEnv<'_>, act: &JObject<'_>) -> bool {
+    let finishing = env
+        .call_method(act, "isFinishing", "()Z", &[])
+        .and_then(|v| v.z())
+        .unwrap_or(true);
+    let destroyed = env
+        .call_method(act, "isDestroyed", "()Z", &[])
+        .and_then(|v| v.z())
+        .unwrap_or(true);
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    !finishing && !destroyed
+}
+
+fn build_open_document_intent<'a>(env: &mut JNIEnv<'a>) -> Result<JObject<'a>, String> {
+    let action = env
+        .new_string("android.intent.action.OPEN_DOCUMENT")
+        .map_err(|e| e.to_string())?;
+    let intent = env
+        .new_object(
+            "android/content/Intent",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&JObject::from(action))],
+        )
+        .map_err(|e| e.to_string())?;
+    let cat = env
+        .new_string("android.intent.category.OPENABLE")
+        .map_err(|e| e.to_string())?;
+    env.call_method(
+        &intent,
+        "addCategory",
+        "(Ljava/lang/String;)Landroid/content/Intent;",
+        &[JValue::Object(&JObject::from(cat))],
+    )
+    .map_err(|e| e.to_string())?;
+    let ty = env.new_string("*/*").map_err(|e| e.to_string())?;
+    env.call_method(
+        &intent,
+        "setType",
+        "(Ljava/lang/String;)Landroid/content/Intent;",
+        &[JValue::Object(&JObject::from(ty))],
+    )
+    .map_err(|e| e.to_string())?;
+    let key = env
+        .new_string("android.intent.extra.ALLOW_MULTIPLE")
+        .map_err(|e| e.to_string())?;
+    env.call_method(
+        &intent,
+        "putExtra",
+        "(Ljava/lang/String;Z)Landroid/content/Intent;",
+        &[JValue::Object(&JObject::from(key)), JValue::Bool(1)],
+    )
+    .map_err(|e| e.to_string())?;
+    env.call_method(
+        &intent,
+        "addFlags",
+        "(I)Landroid/content/Intent;",
+        &[JValue::Int(
+            INTENT_FLAG_GRANT_READ_URI | INTENT_FLAG_GRANT_PERSISTABLE_URI,
+        )],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(intent)
+}
+
+fn picker_ui_thread_launch(env: &mut JNIEnv<'_>, cls: &JClass<'_>) -> Result<(), String> {
+    let bridge = GLOBAL_ANDROID_BRIDGE
+        .get()
+        .cloned()
+        .ok_or_else(|| "Android bridge not initialized".to_string())?;
+    let act_ref = bridge
+        .focused_activity
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| "Main UI activity is not active".to_string())?;
+    let act = act_ref.as_obj();
+    if !is_activity_usable(env, act) {
+        return Err("Main UI activity is finishing or destroyed".into());
+    }
+
+    let fm = env
+        .call_method(
+            act,
+            "getFragmentManager",
+            "()Landroid/app/FragmentManager;",
+            &[],
+        )
+        .and_then(|v| v.l())
+        .map_err(|e| e.to_string())?;
+    let tag = env
+        .new_string(PICKER_FRAGMENT_TAG)
+        .map_err(|e| e.to_string())?;
+    let tag_obj = JObject::from(tag);
+    let mut frag = env
+        .call_method(
+            &fm,
+            "findFragmentByTag",
+            "(Ljava/lang/String;)Landroid/app/Fragment;",
+            &[JValue::Object(&tag_obj)],
+        )
+        .and_then(|v| v.l())
+        .map_err(|e| e.to_string())?;
+    if frag.is_null() {
+        frag = env
+            .new_object(cls, "()V", &[])
+            .map_err(|e| format!("PickerFragment.<init> failed: {e}"))?;
+        let tx = env
+            .call_method(
+                &fm,
+                "beginTransaction",
+                "()Landroid/app/FragmentTransaction;",
+                &[],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        env.call_method(
+            &tx,
+            "add",
+            "(Landroid/app/Fragment;Ljava/lang/String;)Landroid/app/FragmentTransaction;",
+            &[JValue::Object(&frag), JValue::Object(&tag_obj)],
+        )
+        .map_err(|e| e.to_string())?;
+        env.call_method(&tx, "commitNowAllowingStateLoss", "()V", &[])
+            .map_err(|e| format!("commitNowAllowingStateLoss failed: {e}"))?;
+    }
+
+    let intent = build_open_document_intent(env)?;
+    env.call_method(
+        &frag,
+        "startActivityForResult",
+        "(Landroid/content/Intent;I)V",
+        &[JValue::Object(&intent), JValue::Int(PICKER_REQUEST_CODE)],
+    )
+    .map_err(|e| format!("startActivityForResult failed: {e}"))?;
+    Ok(())
+}
+
+/// Runs on Android's Java main UI thread (via `Activity.runOnUiThread(PickerFragment)`).
+extern "system" fn native_picker_run_on_ui_thread(mut env: JNIEnv<'_>, cls: JClass<'_>) {
+    let res = picker_ui_thread_launch(&mut env, &cls);
+    let res = finalize_jni_result(&mut env, res);
+    if let Err(err) = res {
+        log::error!("Document picker launch failed on UI thread: {err}");
+        if let Some(engine) = GLOBAL_ENGINE.get() {
+            engine.notify_ui_banner(format!("File picker failed: {err}"));
+        }
+    }
+}
+
+fn collect_picker_uris(env: &mut JNIEnv<'_>, data: &JObject<'_>) -> Result<Vec<GlobalRef>, String> {
+    let mut out = Vec::new();
+    let clip = env
+        .call_method(data, "getClipData", "()Landroid/content/ClipData;", &[])
+        .and_then(|v| v.l())
+        .map_err(|e| e.to_string())?;
+    if !clip.is_null() {
+        let count = env
+            .call_method(&clip, "getItemCount", "()I", &[])
+            .and_then(|v| v.i())
+            .map_err(|e| e.to_string())?;
+        for i in 0..count {
+            let item = env
+                .call_method(
+                    &clip,
+                    "getItemAt",
+                    "(I)Landroid/content/ClipData$Item;",
+                    &[JValue::Int(i)],
+                )
+                .and_then(|v| v.l())
+                .map_err(|e| e.to_string())?;
+            if item.is_null() {
+                continue;
+            }
+            let uri = env
+                .call_method(&item, "getUri", "()Landroid/net/Uri;", &[])
+                .and_then(|v| v.l())
+                .map_err(|e| e.to_string())?;
+            if !uri.is_null() {
+                out.push(env.new_global_ref(&uri).map_err(|e| e.to_string())?);
+            }
+        }
+    }
+    if out.is_empty() {
+        let uri = env
+            .call_method(data, "getData", "()Landroid/net/Uri;", &[])
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        if !uri.is_null() {
+            out.push(env.new_global_ref(&uri).map_err(|e| e.to_string())?);
+        }
+    }
+    Ok(out)
+}
+
+/// Runs on Android's Java main UI thread when the document picker returns.
+extern "system" fn native_on_picker_result(
+    mut env: JNIEnv<'_>,
+    _cls: JClass<'_>,
+    req_code: jint,
+    res_code: jint,
+    data: JObject<'_>,
+) {
+    if req_code != PICKER_REQUEST_CODE {
+        return;
+    }
+    let (Some(engine), Some(bridge)) = (
+        GLOBAL_ENGINE.get().cloned(),
+        GLOBAL_ANDROID_BRIDGE.get().cloned(),
+    ) else {
+        return;
+    };
+    if res_code != ACTIVITY_RESULT_OK || data.is_null() {
+        engine.notify_ui_banner("File selection cancelled.");
+        return;
+    }
+
+    let uris = {
+        let r = collect_picker_uris(&mut env, &data);
+        finalize_jni_result(&mut env, r)
+    };
+    let uris = match uris {
+        Ok(u) if !u.is_empty() => u,
+        Ok(_) => {
+            engine.notify_ui_banner("No files were selected.");
+            return;
+        }
+        Err(err) => {
+            log::error!("Failed reading picker result: {err}");
+            engine.notify_ui_banner(format!("Share failed: {err}"));
+            return;
+        }
+    };
+
+    // Best-effort persistable grant (virtual providers may refuse; staging below is the guarantee).
+    let resolver_uris: Vec<GlobalRef> = uris.clone();
+    let _ = bridge.with_env(|env, ctx| {
+        let resolver = env
+            .call_method(
+                ctx,
+                "getContentResolver",
+                "()Landroid/content/ContentResolver;",
+                &[],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        for u in &resolver_uris {
+            let _ = env.call_method(
+                &resolver,
+                "takePersistableUriPermission",
+                "(Landroid/net/Uri;I)V",
+                &[JValue::Object(u.as_obj()), JValue::Int(1)],
+            );
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
+        }
+        Ok(())
+    });
+
+    // Stage off the UI thread so large copies cannot trigger an ANR.
+    std::thread::spawn(move || {
+        let dir = bridge.no_backup_dir.clone();
+        let staged: Result<Vec<ResolvedShareUri>, String> = bridge.with_env(|env, ctx| {
+            let mut items = Vec::with_capacity(uris.len());
+            for (idx, u) in uris.iter().enumerate() {
+                let staged = resolve_and_stage_uri(env, ctx, &dir, u.as_obj())
+                    .map_err(|e| format!("failed staging selected file #{}: {e}", idx + 1))?;
+                items.push(staged);
+            }
+            Ok(items)
+        });
+
+        let result = staged.and_then(|items| {
+            let n = items.len();
+            let mut summary = String::new();
+            for item in items {
+                summary = engine.share_platform_uri(
+                    item.staged_uri,
+                    item.display_name,
+                    Some(item.mime_type),
+                    Some(item.size_bytes),
+                )?;
+            }
+            Ok((n, summary))
+        });
+
+        match result {
+            Ok((n, summary)) => {
+                log::info!("Picker selection: shared {n} file(s)");
+                let _ = bridge.with_env(|env, ctx| {
+                    show_toast(env, ctx, &format!("Sharing {n} file(s)."), false);
+                    Ok(())
+                });
+                engine.notify_ui_banner(format!("Active: {summary}"));
+            }
+            Err(err) => {
+                log::error!("Picker share failed: {err}");
+                if !engine.is_server_running() {
+                    clear_staging(&dir);
+                }
+                let msg = format!("Share failed: {err}");
+                let m2 = msg.clone();
+                let _ = bridge.with_env(|env, ctx| {
+                    show_toast(env, ctx, &m2, true);
+                    Ok(())
+                });
+                engine.notify_ui_banner(msg);
+            }
+        }
+    });
+}
+
 fn init_logger_once() {
     static LOGGER: OnceLock<()> = OnceLock::new();
     LOGGER.get_or_init(|| {
@@ -707,6 +1058,7 @@ fn ensure_engine_and_bridge(
         app_context,
         no_backup_dir,
         focused_activity: Mutex::new(None),
+        picker_class: Mutex::new(None),
     });
     let callbacks: Arc<dyn PlatformCallbacks> = bridge.clone();
     let created = AppEngine::new(PathBuf::from(storage_path), callbacks, KdfParams::default())?;
@@ -923,12 +1275,14 @@ fn handle_startup_intent(
             match res {
                 Ok(summary) => {
                     show_toast(env, activity, &summary, false);
-                    engine.notify_ui_refresh();
+                    let banner = format!("Active: {summary}");
                     if ui_already_open {
+                        engine.notify_ui_banner(banner);
                         IntentOutcome::FinishImmediately
                     } else {
+                        engine.notify_ui_refresh();
                         IntentOutcome::LaunchUi {
-                            initial_banner: Some(format!("Active: {summary}")),
+                            initial_banner: Some(banner),
                             pending_clipboard_shortcut: false,
                             force_poll_on_start: false,
                         }
@@ -944,10 +1298,11 @@ fn handle_startup_intent(
                         format!("Share failed: {err}")
                     };
                     show_toast(env, activity, &msg, true);
-                    engine.notify_ui_refresh();
                     if ui_already_open {
+                        engine.notify_ui_banner(msg);
                         IntentOutcome::FinishImmediately
                     } else {
+                        engine.notify_ui_refresh();
                         IntentOutcome::LaunchUi {
                             initial_banner: Some(msg),
                             pending_clipboard_shortcut: false,

@@ -1,5 +1,6 @@
 slint::include_modules!();
 
+pub mod android_dex_picker;
 pub mod engine;
 pub mod ui_binding;
 

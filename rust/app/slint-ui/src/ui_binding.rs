@@ -23,7 +23,7 @@ pub fn apply_snapshot(window: &MainWindow, snap: &UiSnapshot) {
 pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
     apply_snapshot(window, &engine.snapshot());
 
-    // Register live refresh hook so background Service / Trampoline actions update Slint UI immediately.
+    // Register live refresh and banner hooks so background picker / intent completions update Slint UI immediately.
     {
         let weak = window.as_weak();
         let eng = engine.clone();
@@ -33,6 +33,22 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(win) = w.upgrade() {
                     apply_snapshot(&win, &snap);
+                }
+            });
+        }));
+    }
+
+    {
+        let weak = window.as_weak();
+        let eng = engine.clone();
+        engine.set_ui_banner_hook(Arc::new(move |msg: String| {
+            let snap = eng.snapshot();
+            let w = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(win) = w.upgrade() {
+                    win.set_busy(false);
+                    apply_snapshot(&win, &snap);
+                    win.set_status_banner(msg.into());
                 }
             });
         }));
@@ -56,7 +72,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             if let Some(win) = weak.upgrade() {
                 match res {
                     Ok(msg) => win.set_status_banner(msg.into()),
-                    Err(err) => win.set_status_banner(format!("Files launch failed: {err}").into()),
+                    Err(err) => win.set_status_banner(format!("File picker failed: {err}").into()),
                 }
             }
         });

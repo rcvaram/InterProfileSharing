@@ -229,19 +229,19 @@ export component MainWindow inherits Window {
                                 padding: 16px;
                                 spacing: 8px;
                                 Text {
-                                    text: "Share Files (via System Share Sheet)";
+                                    text: "Share Files";
                                     color: #f2f5fa;
                                     font-size: 17px;
                                     font-weight: 700;
                                 }
                                 Text {
-                                    text: "Select one or multiple files in GrapheneOS Files, Gallery, or Contacts and tap Share -> IPS (Rust).";
+                                    text: "Select one or multiple files directly in the document picker, or share from any app's Share menu.";
                                     color: #a9b4c7;
                                     font-size: 13px;
                                     wrap: word-wrap;
                                 }
                                 Button {
-                                    text: "Launch Files App to Share…";
+                                    text: "Select Files…";
                                     primary: true;
                                     enabled: root.transport-enabled && !root.busy;
                                     clicked => { root.share-files-clicked(); }
@@ -292,19 +292,19 @@ export component MainWindow inherits Window {
                                 padding: 16px;
                                 spacing: 8px;
                                 Text {
-                                    text: "Share Files (via Share Sheet)";
+                                    text: "Share Files";
                                     color: #f2f5fa;
                                     font-size: 17px;
                                     font-weight: 700;
                                 }
                                 Text {
-                                    text: "In Files/Gallery/Contacts, select file(s) -> Share -> IPS (Rust).";
+                                    text: "Select one or multiple files directly, or share from any app.";
                                     color: #a9b4c7;
                                     font-size: 13px;
                                     wrap: word-wrap;
                                 }
                                 Button {
-                                    text: "Launch Files App…";
+                                    text: "Select Files…";
                                     primary: true;
                                     enabled: root.transport-enabled && !root.busy;
                                     clicked => { root.share-files-clicked(); }

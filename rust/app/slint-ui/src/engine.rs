@@ -130,7 +130,7 @@ impl PlatformCallbacks for DesktopPlatformCallbacks {
     }
 
     fn request_pick_files(&self) -> Result<String, String> {
-        Err("File selection via Android Share Sheet is only available on Android.".into())
+        Err("Android document picker is only available on Android.".into())
     }
     fn request_share_clipboard(&self) -> Result<String, String> {
         Err("Android clipboard bridge is only available on Android.".into())
@@ -199,7 +199,10 @@ pub struct AppEngine {
     callbacks: Arc<dyn PlatformCallbacks>,
     kdf_params: KdfParams,
     ui_refresh_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    ui_banner_hook: Mutex<Option<BannerHook>>,
 }
+
+type BannerHook = Arc<dyn Fn(String) + Send + Sync>;
 
 impl AppEngine {
     pub fn new(
@@ -243,6 +246,7 @@ impl AppEngine {
             callbacks,
             kdf_params,
             ui_refresh_hook: Mutex::new(None),
+            ui_banner_hook: Mutex::new(None),
         }))
     }
 
@@ -256,6 +260,22 @@ impl AppEngine {
         let hook = self.ui_refresh_hook.lock().ok().and_then(|g| g.clone());
         if let Some(h) = hook {
             h();
+        }
+    }
+
+    pub fn set_ui_banner_hook(&self, hook: Arc<dyn Fn(String) + Send + Sync>) {
+        if let Ok(mut guard) = self.ui_banner_hook.lock() {
+            *guard = Some(hook);
+        }
+    }
+
+    pub fn notify_ui_banner(&self, message: impl Into<String>) {
+        let msg = message.into();
+        let hook = self.ui_banner_hook.lock().ok().and_then(|g| g.clone());
+        if let Some(h) = hook {
+            h(msg);
+        } else {
+            self.notify_ui_refresh();
         }
     }
 
