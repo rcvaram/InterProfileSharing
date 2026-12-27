@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - rust-migration
+      - branding-polish
   pull_request:
     branches:
       - main
