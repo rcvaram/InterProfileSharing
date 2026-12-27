@@ -26,8 +26,8 @@
 | `SEC-04` | Potential silent downgrade between encrypted and plaintext modes | Handshake binds `auth_flag` into transcript hash; `Authenticated` and `Unauthenticated` modes strictly reject each other (`CryptoError::AuthenticationModeMismatch`) |
 | `SEC-05` | Unbounded stream reads and lack of chunk-order / truncation binding | Two-layer bounded framing: `EncryptedStream` (`IPSC`, max `64 KiB` plaintext + 16B Poly1305 tag, directional keys, monotonic 64-bit sequence AAD) + protocol framing (`IPSF`, `64 KiB` control cap, `256 KiB` data chunk cap, `DataEnd(SHA-256)`) |
 | `SEC-06` | Unverified / non-atomic downloads into `Downloads` | Receiver writes to `MediaStore.Downloads` with `IS_PENDING = 1` (or `.ips-part-*` sibling temp file on host), verifies exact byte count + **SHA-256** + `fsync`, and deletes the pending entry on any error |
-| `SEC-07` | Path traversal risk on untrusted filenames | `ips_core::sanitize_filename` + `UriHelper.sanitizeSingleComponent` strip separators, control chars, leading dots, and `..` (verified via `proptest`); `UriHelper.openDetachedReadFd` enforces canonical path containment inside `noBackupFilesDir/share_staging/` |
-| `SEC-08` | Deprecated `EncryptedSharedPreferences` dependency | Zero third-party Android dependencies: 32-byte derived key is wrapped directly with hardware-backed `AndroidKeyStore` `AES/GCM/NoPadding` (256-bit key, 96-bit IV, 128-bit tag) stored in `noBackupFilesDir` with `android:allowBackup="false"` |
+| `SEC-07` | Path traversal risk on untrusted filenames | `ips_core::sanitize_filename` strips separators, control chars, leading dots, and `..` (verified via `proptest`); `android_content::open_detached_read_fd` enforces canonical path containment inside `noBackupFilesDir/share_staging/` |
+| `SEC-08` | Deprecated `EncryptedSharedPreferences` dependency | Zero Kotlin/Java or third-party Android dependencies (`android:hasCode="false"`, zero `.dex`): 32-byte derived key is wrapped directly from Rust JNI using hardware-backed `AndroidKeyStore` `AES/GCM/NoPadding` (256-bit key, 96-bit IV, 128-bit tag) stored in `noBackupFilesDir` with `android:allowBackup="false"` |
 
 ---
 
@@ -42,10 +42,10 @@
   - The only `.expect(...)` calls in production code are two compile-time invariants: 32-byte HMAC key initialization (`ips-crypto`) and `OnceLock` retrieval immediately after `.set(...)` (`android_jni.rs`).
   - Fuzz/property tests (`proptest`) verify `read_frame`, `read_request`, `read_response`, `sanitize_filename`, `open_password_envelope`, `server_handshake`, and `EncryptedStream` against arbitrary random byte streams.
 - **File Descriptor Ownership**:
-  - Across JNI, Kotlin detaches descriptors via `ParcelFileDescriptor.detachFd()` and immediately hands exclusive ownership to Rust `OwnedFd::from_raw_fd`, ensuring deterministic single-close semantics on all success and error paths.
+  - In `android_content.rs`, Rust detaches descriptors via `ParcelFileDescriptor.detachFd()` over JNI and immediately wraps them in `OwnedFd::from_raw_fd`, ensuring deterministic single-close semantics on all success and error paths.
 - **Staging & Log Hygiene**:
-  - Failed server startups (e.g., missing Android 17 `INTERACT_ACROSS_USERS` or GrapheneOS `Network` toggle) automatically roll back `ShareRegistry` and invoke `UriHelper.clearStaging` so private staged copies never linger.
-  - `Log.e` statements in Kotlin bridge classes log exception types without leaking shared filenames or `content://` URI paths to `logcat`.
+  - Failed server startups (e.g., missing Android 17 `INTERACT_ACROSS_USERS` or GrapheneOS `Network` toggle) automatically roll back `ShareRegistry` and invoke `android_content::clear_staging` so private staged copies never linger.
+  - Pure-Rust error paths avoid logging shared filenames, clipboard contents, or `content://` URI paths to `logcat`.
 
 ---
 

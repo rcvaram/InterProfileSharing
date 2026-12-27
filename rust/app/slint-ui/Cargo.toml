@@ -16,6 +16,8 @@ name = "ips-slint-ui"
 path = "src/main.rs"
 
 [dependencies]
+getrandom.workspace = true
+hex.workspace = true
 ips-core = { path = "../../crates/ips-core" }
 ips-crypto = { path = "../../crates/ips-crypto" }
 ips-protocol = { path = "../../crates/ips-protocol" }

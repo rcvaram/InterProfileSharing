@@ -17,7 +17,7 @@ rust/
 │   ├── ips-core/               # Thread-safe ShareRegistry, filename sanitization, 300 MiB MIME grouping, atomic `.ips-part-*` writes
 │   └── ips-transport/          # Multi-transport traits: GrapheneOsLoopbackTransport, UserMediatedBundleTransport, StandardAndroidTransport (Release 2)
 ├── app/
-│   └── slint-ui/               # AppEngine, Slint UI (`ui/main.slint`), JNI bridge (`libips_slint_ui.so`), desktop binary
+│   └── slint-ui/               # AppEngine, Slint UI (`ui/main.slint`), Pure-Rust Android JNI (`libips_slint_ui.so`), desktop binary
 └── docs/
     ├── repository-audit.md
     ├── android-17-transport-investigation.md
@@ -25,10 +25,11 @@ rust/
     ├── implementation-plan.md
     └── security-review.md
 
-android-rust/                   # Thin zero-dependency Android host (`digital.ventral.ips.rust`)
-├── build-android.sh            # 16 KB-aligned NDK r30 cross-compile + Gradle APK packager
+android-rust/                   # Pure-Rust APK packaging (`android:hasCode="false"`, 0 Kotlin/Java/DEX)
+├── AndroidManifest.xml         # OS-built-in `android.app.NativeActivity` (`MAIN`, `SEND`, `SEND_MULTIPLE`)
+├── build-android.sh            # 16 KB-aligned NDK r30 cross-compile + `aapt2` / `zipalign -P 16` / `apksigner`
 ├── grant-grapheneos-permissions.sh
-└── rust-app/                   # MainActivity (NativeActivity), ShareTrampolineActivity, Services, AndroidKeyStore wrapper
+└── res/                        # Declarative XML strings & launcher shortcuts only
 ```
 
 ### Key Security & Reliability Improvements over Upstream v1.2
@@ -94,8 +95,8 @@ Hardware testing on **Google Pixel 10 Pro (`blazer`, GrapheneOS Android 17 / SDK
 
 1. **Install the APK into each participating GrapheneOS profile** (for example Owner `0` and Private `10`):
    ```bash
-   adb install --user 0 android-rust/rust-app/build/outputs/apk/debug/rust-app-debug.apk
-   adb install --user 10 android-rust/rust-app/build/outputs/apk/debug/rust-app-debug.apk
+   adb install --user 0 android-rust/dist/ips-rust-debug.apk
+   adb install --user 10 android-rust/dist/ips-rust-debug.apk
    ```
    *(Alternatively, install in Owner and use GrapheneOS **Owner -> Settings -> System -> Users -> \<Profile\> -> Install available apps**.)*
 

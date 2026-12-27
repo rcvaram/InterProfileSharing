@@ -55,11 +55,12 @@ Only after Release 1 is stable on GrapheneOS, separately evaluate and implement 
 - Strict connect/read/write timeouts, cancellation, bounded transfers, clear actionable GrapheneOS diagnostic errors.
 - Host-side loopback integration tests and on-device cross-profile verification.
 
-### M6 — Android Host Bridge + Slint UI (`android-rust/`, `rust/app/slint-ui`)
-- Thin persistent Gradle host (`digital.ventral.ips.rust`, zero Google Play Services):
-  - Headless `ShareTrampolineActivity` (`ACTION_SEND`, `ACTION_SEND_MULTIPLE`, shortcuts).
-  - `MainActivity` hosting Slint `cdylib` (`backend-android-activity-06`).
-  - `ServerForegroundService` (`dataSync`), `ClientReceiver`, zero-copy detached-FD `PlatformBridge` (`ContentResolver`, `MediaStore.Downloads` `IS_PENDING` + SHA-256 verification, `ClipboardManager`, `NotificationManager`, `AndroidKeyStore`).
+### M6 — Pure-Rust Android Integration + Slint UI (`rust/app/slint-ui`, `android-rust/`)
+- **100% Rust-only application codebase (`android:hasCode="false"`, zero Kotlin/Java files, zero `.dex` bytecode)**:
+  - OS-built-in `android.app.NativeActivity` hosting `libips_slint_ui.so` (`cdylib`, `backend-android-activity-06`) and receiving `MAIN`/`LAUNCHER`, `ACTION_SEND`, `ACTION_SEND_MULTIPLE`, app shortcuts, and notification action `PendingIntent`s.
+  - Pure-Rust JNI framework integration (`android_keystore.rs`, `android_content.rs`, `android_notifications.rs`, `android_jni.rs`): hardware-backed `AndroidKeyStore` AES-256-GCM key wrapping, `ContentResolver` metadata & zero-copy detached-FD streaming, `MediaStore.Downloads` (`IS_PENDING = 1` + Rust SHA-256 verification), `ClipboardManager`, `NotificationManager`, runtime permission requests, and POSIX `127.0.0.1` socket readiness probing.
+  - Direct Android SDK APK packaging (`aapt2` + uncompressed `zip -0` + `zipalign -P 16 4` + `apksigner`) with zero Gradle/Kotlin/Java toolchain coupling and zero Google Play Services dependencies.
+  - Documented AOSP `NativeActivity` OS boundaries (Path A): server runs in the `NativeActivity` process without a DEX `ForegroundService` subclass; file input uses Android's System Share Sheet (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`) or Clipboard rather than `onActivityResult` document picking; remote share polling runs automatically on app launch/resume and manual refresh; notification actions route via `PendingIntent.getActivity` into `NativeActivity`.
 - Complete Slint UI: Main screen (adaptive portrait/landscape, system/dark theme, GrapheneOS transport status), Settings screen (encryption, password, hide clipboard, port), diagnostics view.
 
 ### M7 — GrapheneOS Release 1 Verification & Production Hardening
@@ -75,7 +76,7 @@ Only after Release 1 is stable on GrapheneOS, separately evaluate and implement 
 - **M3 (Completed)**: `ips-protocol` + `ips-core` implemented with bounded `IPSF` framing, streaming SHA-256, `0`-byte & unknown-size stream support, atomic `.ips-part-*` writes, and `proptest` fuzzing.
 - **M4 (Completed)**: `ips-crypto` implemented with Argon2id v0x13, ephemeral X25519+PSK mutual authentication, directional `ChaCha20-Poly1305` `EncryptedStream`, versioned password envelopes, and `proptest` fuzzing.
 - **M5 (Completed)**: `ips-transport` implemented with `GrapheneOsLoopbackTransport`, `UserMediatedBundleTransport` offline encrypted bundle fallback, `StandardAndroidTransport` Release 2 placeholder, authenticated preemption, and concurrency/timeout bounds.
-- **M6 (Completed & Launch-Verified on Hardware)**: `ips-slint-ui` + `android-rust` (`digital.ventral.ips.rust`) built with 16 KB ELF alignment (NDK r30) and verified launching cleanly with Skia + Slint on Pixel 10 Pro.
+- **M6 (Completed & Hardware-Verified — Pure-Rust Path A)**: 100% Rust-only application (`ips-slint-ui` + `android-rust` with `android:hasCode="false"`, zero Kotlin/Java files, zero `.dex` bytecode) packaged directly via `aapt2` / `zipalign -P 16` / `apksigner` with 16 KB ELF alignment (NDK r30) and verified on Pixel 10 Pro.
 - **M7 (Completed)**: Security & memory-hygiene audit ([`security-review.md`](security-review.md)), large-file/interrupted-transfer/fuzz tests, failed-share staging rollback, pinned `rust-toolchain.toml`, reproducible Release APK build config + env-var signing hook, and `android-rust/grant-grapheneos-permissions.sh`.
 
 ---

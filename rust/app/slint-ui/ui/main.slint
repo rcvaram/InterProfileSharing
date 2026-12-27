@@ -235,13 +235,13 @@ export component MainWindow inherits Window {
                                     font-weight: 700;
                                 }
                                 Text {
-                                    text: "Select one or multiple files to serve to other GrapheneOS profiles.";
+                                    text: "Use Android's Share menu from any Files, Gallery, or Contacts app, or open Files below.";
                                     color: #a9b4c7;
                                     font-size: 13px;
                                     wrap: word-wrap;
                                 }
                                 Button {
-                                    text: "Select Files…";
+                                    text: "Open Files App…";
                                     primary: true;
                                     enabled: root.transport-enabled && !root.busy;
                                     clicked => { root.share-files-clicked(); }
@@ -298,13 +298,13 @@ export component MainWindow inherits Window {
                                     font-weight: 700;
                                 }
                                 Text {
-                                    text: "Select files to serve to other profiles.";
+                                    text: "Share via Android Share menu or open Files.";
                                     color: #a9b4c7;
                                     font-size: 13px;
                                     wrap: word-wrap;
                                 }
                                 Button {
-                                    text: "Select Files…";
+                                    text: "Open Files…";
                                     primary: true;
                                     enabled: root.transport-enabled && !root.busy;
                                     clicked => { root.share-files-clicked(); }
