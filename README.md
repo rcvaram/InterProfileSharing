@@ -1,11 +1,11 @@
-# Inter Profile Sharing (Rust + Slint — GrapheneOS Edition)
+# ProfileBridge — Rust + Slint for GrapheneOS
 
 > [!IMPORTANT]
-> **Android 17+ / GrapheneOS Cross-Profile Requirement:** Android 17's kernel `netd` eBPF filter blocks cross-profile `127.0.0.1` loopback traffic by default. For **IPS (Rust)** (`digital.ventral.ips.rust`) to communicate between GrapheneOS user profiles, grant `android.permission.INTERACT_ACROSS_USERS` once via ADB in **each participating profile** using [`./android-rust/grant-grapheneos-permissions.sh`](./android-rust/grant-grapheneos-permissions.sh) (see [GrapheneOS Installation & Setup](#grapheneos-installation--one-time-setup)).
+> **Android 17+ / GrapheneOS Cross-Profile Requirement:** Android 17's kernel `netd` eBPF filter blocks cross-profile `127.0.0.1` loopback traffic by default. For **ProfileBridge** (`digital.ventral.ips.rust`) to communicate between GrapheneOS user profiles, grant `android.permission.INTERACT_ACROSS_USERS` once via ADB in **each participating profile** using [`./android-rust/grant-grapheneos-permissions.sh`](./android-rust/grant-grapheneos-permissions.sh) (see [GrapheneOS Installation & Setup](#grapheneos-installation--one-time-setup)).
 
-**Inter Profile Sharing** enables fast, offline, cryptographically authenticated sharing of **files, text, links, and clipboard contents** between isolated Android user profiles on **GrapheneOS** — without cloud services, external servers, USB drives, or Google Play Services.
+**ProfileBridge** enables fast, offline, cryptographically authenticated sharing of **files, text, links, and clipboard contents** between isolated Android user profiles on **GrapheneOS** — without cloud services, external servers, USB drives, or Google Play Services.
 
-This repository (`rust-migration`) is a **100% pure-Rust + Slint** re-architecture of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`), verified on **Google Pixel 10 Pro (`blazer`, GrapheneOS Android 17 / SDK 37)**.
+This repository (`rust-migration`) is a **100% pure-Rust + Slint** implementation of [VentralDigital/InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) (`v1.2`), verified on **Google Pixel 10 Pro (`blazer`, GrapheneOS Android 17 / SDK 37)**.
 
 - **Zero Kotlin or Java source files** anywhere in the repository (enforced in CI).
 - **Zero Gradle scripts or JVM bytecode** (`android:hasCode="false"`, **0 `.dex` files** in the packaged APK).
@@ -45,7 +45,7 @@ This repository (`rust-migration`) is a **100% pure-Rust + Slint** re-architectu
 │   ├── Cargo.toml                  # Cargo workspace (GPL-3.0-or-later, edition 2021, MSRV 1.82)
 │   ├── rust-toolchain.toml         # Pinned Rust 1.101.0 (rustfmt, clippy, aarch64-linux-android)
 │   ├── crates/
-│   │   ├── ips-protocol/           # Protocol v1, version negotiation, bounded IPSF framing, streaming SHA-256
+│   │   ├── ips-protocol/           # Protocol v1, version negotiation, bounded ProfileBridge framing, streaming SHA-256
 │   │   ├── ips-crypto/             # Argon2id KDF, X25519+PSK mutual auth, ChaCha20-Poly1305 stream & envelopes
 │   │   ├── ips-core/               # ShareRegistry, path-traversal sanitization, 300 MiB grouping, atomic .ips-part-* I/O
 │   │   └── ips-transport/          # GrapheneOsLoopbackTransport, UserMediatedBundleTransport, StandardAndroidTransport
@@ -134,7 +134,7 @@ IPS_KEY_PASSWORD="..." \
 3. **Recommended GrapheneOS App Settings**:
    - **Network**: Keep **Enabled** (`127.0.0.1` loopback sockets require Android's `INTERNET` / `inet` GID; the app never binds `0.0.0.0` or connects to the Internet).
    - **Notifications**: **Allow** when prompted so incoming share notifications and action buttons appear.
-   - **Encryption**: Open **Settings** inside **IPS (Rust)** in each profile and set the **exact same Sharing Password** (minimum 8 characters) to enable authenticated ChaCha20-Poly1305 encryption.
+   - **Encryption**: Open **Settings** inside **ProfileBridge** in each profile and set the **exact same Sharing Password** (minimum 8 characters) to enable authenticated ChaCha20-Poly1305 encryption.
 
 ---
 
@@ -142,9 +142,9 @@ IPS_KEY_PASSWORD="..." \
 
 Because the APK contains **zero Java/Kotlin classes and zero `.dex` bytecode**, it runs directly on Android's framework-provided `android.app.NativeActivity` (plus the declarative `.ShareReceiverActivity` `<activity-alias>`):
 
-1. **Sharing Files**: Select one or multiple files in GrapheneOS **Files**, **Gallery**, or **Contacts** and tap **Share -> IPS (Rust)** (or tap **Launch Files App to Share…** inside IPS). Incoming `content://` streams are staged immediately into app-private `noBackupFilesDir/share_staging/` (failing closed if URI access is denied) and wiped automatically when sharing stops.
-2. **Switching Profiles While Sharing**: Because AOSP provides no `NativeService` for `android:hasCode="false"` APKs, the `127.0.0.1` server runs inside the `NativeActivity` process. Keep **IPS (Rust)** open in recents (do not swipe it closed) when switching to the receiving profile, and enable **Allow background usage** for profiles transferring large files.
-3. **Receiving Shares**: Switch to the target profile and open **IPS (Rust)** (it polls automatically on launch/resume) or tap **Check for Shared Items**.
+1. **Sharing Files**: Select one or multiple files in GrapheneOS **Files**, **Gallery**, or **Contacts** and tap **Share -> ProfileBridge** (or tap **Launch Files App to Share…** inside ProfileBridge). Incoming `content://` streams are staged immediately into app-private `noBackupFilesDir/share_staging/` (failing closed if URI access is denied) and wiped automatically when sharing stops.
+2. **Switching Profiles While Sharing**: Because AOSP provides no `NativeService` for `android:hasCode="false"` APKs, the `127.0.0.1` server runs inside the `NativeActivity` process. Keep **ProfileBridge** open in recents (do not swipe it closed) when switching to the receiving profile, and enable **Allow background usage** for profiles transferring large files.
+3. **Receiving Shares**: Switch to the target profile and open **ProfileBridge** (it polls automatically on launch/resume) or tap **Check for Shared Items**.
 
 ---
 
