@@ -2547,6 +2547,10 @@ dependencies = [
 name = "ips-transport"
 version = "0.1.0"
 dependencies = [
+ "ips-core",
+ "ips-crypto",
+ "ips-protocol",
+ "tempfile",
  "thiserror 2.0.24",
  "tokio",
 ]

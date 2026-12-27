@@ -3,7 +3,14 @@ name = "ips-transport"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
+ips-core = { path = "../ips-core" }
+ips-crypto = { path = "../ips-crypto" }
+ips-protocol = { path = "../ips-protocol" }
 thiserror.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
