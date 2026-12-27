@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="digital.ventral.ips.rust"
+    android:versionCode="2"
+    android:versionName="1.1.0-grapheneos-pure-rust">
+
+    <uses-sdk
+        android:minSdkVersion="34"
+        android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CLIPBOARD_WRITE" />
+    <!-- Required on Android 17+ / GrapheneOS for cross-profile 127.0.0.1 loopback access.
+         Must be explicitly granted out-of-band via ADB in each participating profile. -->
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:hasCode="false"
+        android:icon="@mipmap/profilebridge"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name="android.app.NativeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="ips_slint_ui" />
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Distinct declarative component alias targeting built-in NativeActivity (`hasCode="false"`)
+             so Android Share Sheet intents always instantiate and deliver fresh `ACTION_SEND` /
+             `ACTION_SEND_MULTIPLE` Intents even when the launcher UI task is already open. -->
+        <activity-alias
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity="android.app.NativeActivity">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="ips_slint_ui" />
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

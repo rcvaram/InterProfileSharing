@@ -1,0 +1,186 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppButton } from "../components/app-button.slint";
+import { StatusBanner } from "../components/status-banner.slint";
+import { FeedbackBanner } from "../components/feedback-banner.slint";
+import { LoadingIndicator } from "../components/loading-indicator.slint";
+import { SettingsSection } from "../components/settings-section.slint";
+import { SwitchRow } from "../components/switch-row.slint";
+import { AppTextField } from "../components/text-field.slint";
+
+component Body inherits Text {
+    color: Theme.on-surface-variant;
+    font-size: Theme.text-secondary;
+    wrap: word-wrap;
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <string> readiness-level;
+    in property <string> readiness-title;
+    in property <string> readiness-detail;
+    in property <string> adb-grant-command;
+    in property <string> profile-info-text;
+    in property <bool> busy;
+    in property <bool> encryption-enabled;
+    in property <bool> password-configured;
+    in property <bool> hide-clipboard;
+    in property <string> banner;
+    in property <string> banner-level;
+    in-out property <string> password-input;
+    in-out property <string> port-input;
+
+    callback dismiss-banner();
+    callback save-password(string);
+    callback toggle-encryption(bool);
+    callback toggle-hide-clipboard(bool);
+    callback save-port(string);
+    callback copy-adb-command();
+    callback refresh-status();
+
+    ScrollView {
+        VerticalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            padding-bottom: Theme.space-lg;
+            spacing: Theme.space-lg;
+
+            if root.busy: LoadingIndicator {
+                label: "Working…";
+            }
+            if root.banner != "": FeedbackBanner {
+                message: root.banner;
+                level: root.banner-level;
+                dismiss => {
+                    root.dismiss-banner();
+                }
+            }
+
+            SettingsSection {
+                title: "Security";
+                Body {
+                    text: root.password-configured
+                        ? "A sharing password is stored in the Android Keystore on this profile. Every profile must use the same password."
+                        : "No sharing password is set. Use the same password (at least 8 characters) in every profile.";
+                }
+                AppTextField {
+                    label: "New sharing password";
+                    placeholder: "New sharing password (8+ characters)";
+                    password: true;
+                    text <=> root.password-input;
+                    enabled: !root.busy;
+                    accepted(t) => {
+                        if (t != "") {
+                            root.save-password(t);
+                        }
+                    }
+                }
+                AppButton {
+                    text: root.password-configured ? "Update sharing password" : "Set sharing password";
+                    kind: "primary";
+                    enabled: !root.busy && root.password-input != "";
+                    clicked => {
+                        root.save-password(root.password-input);
+                    }
+                }
+                SwitchRow {
+                    title: "Authenticated encryption";
+                    detail: root.password-configured
+                        ? "Peers must prove they know the password before any item is exchanged. Turning it on or off stops current sharing."
+                        : "Set a sharing password first.";
+                    checked: root.encryption-enabled;
+                    enabled: root.password-configured && !root.busy;
+                    toggled(v) => {
+                        root.toggle-encryption(v);
+                    }
+                }
+            }
+
+            SettingsSection {
+                title: "Privacy";
+                SwitchRow {
+                    title: "Hide clipboard in notifications";
+                    detail: "Shared text and clipboard contents are not shown on the lock screen or in notification text.";
+                    checked: root.hide-clipboard;
+                    toggled(v) => {
+                        root.toggle-hide-clipboard(v);
+                    }
+                }
+            }
+
+            SettingsSection {
+                title: "Transport";
+                Body {
+                    text: "Listening port on 127.0.0.1 (1024–65535). It must be the same in every profile. Changing it stops current sharing.";
+                }
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    AppTextField {
+                        horizontal-stretch: 1;
+                        label: "Listening port";
+                        placeholder: "Port";
+                        numeric: true;
+                        text <=> root.port-input;
+                        enabled: !root.busy;
+                        accepted(t) => {
+                            root.save-port(t);
+                        }
+                    }
+                    AppButton {
+                        text: "Save port";
+                        kind: "tonal";
+                        enabled: !root.busy;
+                        clicked => {
+                            root.save-port(root.port-input);
+                        }
+                    }
+                }
+            }
+
+            SettingsSection {
+                title: "Diagnostics";
+                StatusBanner {
+                    level: root.readiness-level;
+                    title: root.readiness-title;
+                    detail: root.readiness-detail;
+                }
+                if root.adb-grant-command != "": VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Body {
+                        text: "This profile needs a permission that only ADB can grant. Run this on a computer with USB debugging, then tap Refresh:";
+                    }
+                    Rectangle {
+                        background: Theme.background;
+                        border-radius: Theme.radius-sm;
+                        VerticalLayout {
+                            padding: Theme.space-sm + 2px;
+                            Text {
+                                text: root.adb-grant-command;
+                                color: Theme.primary;
+                                font-size: Theme.text-caption;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                            }
+                        }
+                    }
+                    AppButton {
+                        text: "Copy ADB command";
+                        kind: "tonal";
+                        clicked => {
+                            root.copy-adb-command();
+                        }
+                    }
+                }
+                Body {
+                    text: root.profile-info-text;
+                }
+                AppButton {
+                    text: "Refresh diagnostics";
+                    kind: "tonal";
+                    clicked => {
+                        root.refresh-status();
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ProfileBridge</string>
+    <string name="shortcut_share_clipboard">Share Clipboard</string>
+    <string name="shortcut_check_shares">Check Shared Items</string>
+    <color name="profilebridge_icon_background">#101827</color>
+</resources>

@@ -1,49 +1,28 @@
-# Inter Profile Sharing Privacy Policy
+# ProfileBridge — Privacy Policy
 
-Effective Date: 30. October 2024
+Last Updated: 27 December 2026
 
-## Introduction
+## Overview
 
-*Ventral Digital LLC* ("we", "us", "our") develops and maintains the *Inter Profile Sharing* mobile application (the "App"). This Privacy Policy informs you of our policies regarding the collection, use, and disclosure of personal data when you use our App and the choices you have associated with that data.
+**ProfileBridge (Rust + Slint Edition, `digital.ventral.ips.rust`)** is a free, open-source (`GPL-3.0-or-later`) application engineered for local, offline data sharing between user profiles on the same Android / GrapheneOS device.
 
-## Information We Collect
+## Information Collection
 
-We do not collect any personal information or usage data through the App.
+We **do not collect, transmit, store externally, or analyze any personal information, telemetry, crash reports, or usage data**.
 
-## Third-Party Services
+- **Zero Internet Access**: Although Android requires the `android.permission.INTERNET` permission to open local `AF_INET` sockets on `127.0.0.1`, the application binds and connects **exclusively** to `127.0.0.1` (device loopback) and never communicates with external hosts or servers.
+- **Zero Third-Party SDKs or Trackers**: The APK is built from a 100% pure-Rust codebase (`android:hasCode="false"`, zero `.dex` bytecode) with zero Google Play Services, analytics, or advertising libraries.
+- **Backups Disabled**: The application manifest sets `android:allowBackup="false"`, and internal state, hardware-wrapped encryption keys, and temporary staged shares are stored inside `noBackupFilesDir`.
 
-While our App does not collect data, please be aware that platforms providing the App for download (such as Google Play Store, GitHub) may collect data during the browsing and installation process. Refer to their respective privacy policies for more information. Once installed, our App does not use an internet connection to send data anywhere. It does not contain any third-party tracking software or make use of any advertising providers.
+## Local Data Handling & Security
 
-## Use of Data
+- **Local Loopback Scope**: Shared text, clipboard items, and files are served locally over `127.0.0.1` only while an outgoing share session is active, and staging directories are wiped automatically when sharing stops.
+- **Recommended Encryption**: Co-resident apps on the same device with network socket access could attempt to connect to the local loopback port if encryption is disabled. Configuring a **Sharing Password** in Settings enables **Argon2id + X25519-PSK + ChaCha20-Poly1305** mutual authentication and authenticated encryption, with the derived 256-bit key wrapped by hardware-backed `AndroidKeyStore` AES-256-GCM.
 
-Since we do not collect any personal data, we do not use your personal information in any way. Since we do not collect any personal data, many aspects of data protection regulations like GDPR and CCPA may not apply. However, we are committed to respecting user privacy and maintaining transparency about our data practices.
+## Third-Party Distribution Platforms
 
-## Disclosure of Data
+Platforms used to download source code or APK releases (such as GitHub) operate under their own privacy policies during download. Once installed, the application operates completely offline.
 
-We do not disclose any personal data to third parties on request because we do not collect any.
+## Attribution
 
-Please note that sharing data locally is a primary function of our App. When you share items such as files, links, text, or clipboard contents, these items may become accessible to other applications or parts of the operating system on your device. We are not responsible for any unauthorized access or disclosure of data that occurs through other applications, the operating system, or due to malicious software on your device. We encourage you to use the encryption feature within our App to enhance the security of your shared data.
-
-## Security of Data
-
-While our App does not collect personal data, we prioritize the security and integrity of the App to protect our users from unauthorized access, alteration, or misuse. We implement standard security practices to ensure the App functions safely on your device. These measures include 2 Factor Authentication on platforms where the source code and application binaries are hosted, avoiding the inclusion of experimental and unmaintained 3rd party libraries, the use of isolated development environments, the requirement of thorough code review before the addition or changes of the source code from 3rd party contributors.
-
-## Children's Privacy
-
-Our App does not address anyone under the age of 13. We do not knowingly collect personal information from children under 13. If you are a parent or guardian and believe your child has provided us with personal data, please contact us, and we will take steps to remove that information.
-
-## Your Rights
-
-Since we do not collect or process your personal data, you retain all rights to your personal information when using our App.
-
-## Changes to This Privacy Policy
-
-We may update our Privacy Policy at any time to correct any grammar or wording issues. But we won't start collecting data with this App at any point in the future. Any changes will be posted on this page with an updated effective date.
-
-## Contact
-
-ips-privacy@ventral.org
-Ventral Digital LLC
-2880 W Oakland Park Blvd
-Suite 225C
-Oakland Park, FL 33311
+Based on the original open-source [InterProfileSharing](https://github.com/VentralDigital/InterProfileSharing) project by Ventral Digital LLC.

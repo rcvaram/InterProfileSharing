@@ -1,0 +1,58 @@
+import { Theme } from "../theme.slint";
+
+export component AppTextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> numeric: false;
+    in property <bool> enabled: true;
+    callback accepted(string);
+
+    min-height: Theme.touch-target;
+    border-radius: Theme.radius-md;
+    background: Theme.surface-high;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.outline;
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        padding-top: Theme.space-sm;
+        padding-bottom: Theme.space-sm;
+        Rectangle {
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                enabled: root.enabled;
+                single-line: true;
+                font-size: Theme.text-body;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                input-type: root.password ? InputType.password : (root.numeric ? InputType.number : InputType.text);
+                accessible-label: root.label;
+                accepted => {
+                    root.accepted(self.text);
+                }
+            }
+            if root.text == "": Text {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                vertical-alignment: center;
+                text: root.placeholder;
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-body;
+                overflow: elide;
+            }
+        }
+    }
+}

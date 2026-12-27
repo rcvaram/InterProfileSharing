@@ -1,0 +1,39 @@
+import { Theme } from "../theme.slint";
+import { AppButton } from "app-button.slint";
+
+// Operation feedback. `level`: "info" | "success" | "error". Text always carries the meaning.
+export component FeedbackBanner inherits Rectangle {
+    in property <string> message;
+    in property <string> level: "info";
+    callback dismiss();
+
+    background: Theme.level-container(root.level);
+    border-radius: Theme.radius-md;
+    accessible-role: text;
+    accessible-label: (root.level == "error" ? "Error: " : root.level == "success" ? "Done: " : "") + root.message;
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        spacing: Theme.space-sm;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: (root.level == "error" ? "Error: " : "") + root.message;
+            color: root.level == "error" ? Theme.error : Theme.on-surface;
+            font-size: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+        VerticalLayout {
+            alignment: center;
+            AppButton {
+                text: "Dismiss";
+                kind: "text";
+                clicked => {
+                    root.dismiss();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,55 @@
+import { Theme } from "../theme.slint";
+
+// 48 dp minimum touch target. `kind`: "primary" | "tonal" | "text".
+export component AppButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "tonal";
+    in property <bool> enabled: true;
+    callback clicked();
+
+    min-height: Theme.touch-target;
+    min-width: Theme.touch-target;
+    border-radius: Theme.radius-md;
+    background: !root.enabled ? Theme.surface-high
+        : root.kind == "primary" ? (ta.pressed ? Theme.primary.darker(0.2) : Theme.primary)
+        : root.kind == "tonal" ? (ta.pressed ? Theme.outline : Theme.surface-high)
+        : (ta.pressed ? Theme.surface-high : transparent);
+    border-width: root.kind == "tonal" && root.enabled ? 1px : 0px;
+    border-color: Theme.outline;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        padding-top: Theme.space-sm;
+        padding-bottom: Theme.space-sm;
+        alignment: center;
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+            font-size: Theme.text-body;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: !root.enabled ? Theme.disabled-content
+                : root.kind == "primary" ? Theme.on-primary
+                : root.kind == "text" ? Theme.primary
+                : Theme.on-surface;
+        }
+    }
+}

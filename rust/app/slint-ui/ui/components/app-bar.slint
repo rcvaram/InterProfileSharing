@@ -1,0 +1,50 @@
+import { Theme } from "../theme.slint";
+import { AppButton } from "app-button.slint";
+
+export component AppBar inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> action-text;
+    callback action();
+
+    background: Theme.background;
+    min-height: Theme.app-bar-height;
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-sm;
+        padding-top: Theme.space-sm;
+        padding-bottom: Theme.space-sm;
+        spacing: Theme.space-sm;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                color: Theme.on-surface;
+                font-size: Theme.text-title;
+                font-weight: 700;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            AppButton {
+                text: root.action-text;
+                kind: "text";
+                clicked => {
+                    root.action();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,23 @@
+import { Theme } from "../theme.slint";
+
+export component SettingsSection inherits VerticalLayout {
+    in property <string> title;
+    spacing: Theme.space-sm;
+
+    Text {
+        text: root.title;
+        color: Theme.primary;
+        font-size: Theme.text-secondary;
+        font-weight: 700;
+        accessible-role: text;
+    }
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        VerticalLayout {
+            padding: Theme.space-md;
+            spacing: Theme.space-md;
+            @children
+        }
+    }
+}

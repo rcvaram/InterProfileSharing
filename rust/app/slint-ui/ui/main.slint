@@ -1,0 +1,166 @@
+import { Theme } from "theme.slint";
+import { AppBar } from "components/app-bar.slint";
+import { ShareScreen } from "screens/share-screen.slint";
+import { SettingsScreen } from "screens/settings-screen.slint";
+
+export component MainWindow inherits Window {
+    title: "ProfileBridge";
+    preferred-width: 412px;
+    preferred-height: 820px;
+    background: Theme.background;
+
+    // Navigation: 0 = Share, 1 = Settings
+    in-out property <int> active-tab: 0;
+
+    // Engine-reported readiness & diagnostics
+    // readiness-level: "ready" | "warning" | "blocked"
+    in-out property <string> readiness-level: "ready";
+    in-out property <string> readiness-title: "";
+    in-out property <string> readiness-detail: "";
+    in-out property <string> adb-grant-command: "";
+    in-out property <string> profile-info-text: "";
+
+    // Live engine state
+    in-out property <bool> transport-enabled: true;
+    in-out property <bool> server-running: false;
+    in-out property <string> server-summary: "";
+    in-out property <bool> remote-server-active: false;
+    in-out property <bool> busy: false;
+
+    // Operation feedback. status-banner-level: "info" | "success" | "error"
+    in-out property <string> status-banner: "";
+    in-out property <string> status-banner-level: "info";
+
+    in-out property <string> draft-text: "";
+
+    // Settings state
+    in-out property <bool> encryption-enabled: false;
+    in-out property <bool> password-configured: false;
+    in-out property <string> password-input: "";
+    in-out property <bool> hide-clipboard: false;
+    in-out property <string> port-input: "2411";
+
+    // Callbacks into the Rust engine (names unchanged)
+    callback share-files-clicked();
+    callback share-clipboard-clicked();
+    callback share-text-submitted(string);
+    callback check-remote-clicked();
+    callback stop-local-server-clicked();
+    callback stop-remote-server-clicked();
+    callback copy-adb-command-clicked();
+    callback refresh-status-clicked();
+
+    callback save-password-clicked(string);
+    callback toggle-encryption(bool);
+    callback toggle-hide-clipboard(bool);
+    callback save-port-clicked(string);
+
+    property <bool> is-landscape: root.width > root.height;
+
+    VerticalLayout {
+        // Respect system bars and the on-screen keyboard; keep sensible minimums on backends
+        // that report no insets (desktop).
+        padding-top: max(root.safe-area-insets.top, 24px);
+        padding-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height, 8px);
+        padding-left: 0px;
+        padding-right: 0px;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(root.width - root.safe-area-insets.left - root.safe-area-insets.right, Theme.content-max-width);
+
+                AppBar {
+                    title: root.active-tab == 0 ? "ProfileBridge" : "Settings";
+                    subtitle: root.active-tab == 0
+                        ? (root.encryption-enabled ? "Authenticated encryption is on" : "Encryption is off")
+                        : "";
+                    action-text: root.active-tab == 0 ? "Settings" : "Back";
+                    action => {
+                        root.status-banner = "";
+                        root.active-tab = root.active-tab == 0 ? 1 : 0;
+                    }
+                }
+
+                if root.active-tab == 0: ShareScreen {
+                    vertical-stretch: 1;
+                    readiness-level: root.readiness-level;
+                    readiness-title: root.readiness-title;
+                    readiness-detail: root.readiness-detail;
+                    transport-enabled: root.transport-enabled;
+                    busy: root.busy;
+                    server-running: root.server-running;
+                    server-summary: root.server-summary;
+                    remote-server-active: root.remote-server-active;
+                    landscape: root.is-landscape;
+                    banner: root.status-banner;
+                    banner-level: root.status-banner-level;
+                    draft-text <=> root.draft-text;
+                    open-settings => {
+                        root.status-banner = "";
+                        root.active-tab = 1;
+                    }
+                    dismiss-banner => {
+                        root.status-banner = "";
+                    }
+                    files => {
+                        root.share-files-clicked();
+                    }
+                    clipboard => {
+                        root.share-clipboard-clicked();
+                    }
+                    text-submitted(t) => {
+                        root.share-text-submitted(t);
+                    }
+                    check-remote => {
+                        root.check-remote-clicked();
+                    }
+                    stop-local => {
+                        root.stop-local-server-clicked();
+                    }
+                    stop-remote => {
+                        root.stop-remote-server-clicked();
+                    }
+                }
+
+                if root.active-tab == 1: SettingsScreen {
+                    vertical-stretch: 1;
+                    readiness-level: root.readiness-level;
+                    readiness-title: root.readiness-title;
+                    readiness-detail: root.readiness-detail;
+                    adb-grant-command: root.adb-grant-command;
+                    profile-info-text: root.profile-info-text;
+                    busy: root.busy;
+                    encryption-enabled: root.encryption-enabled;
+                    password-configured: root.password-configured;
+                    hide-clipboard: root.hide-clipboard;
+                    banner: root.status-banner;
+                    banner-level: root.status-banner-level;
+                    password-input <=> root.password-input;
+                    port-input <=> root.port-input;
+                    dismiss-banner => {
+                        root.status-banner = "";
+                    }
+                    save-password(p) => {
+                        root.save-password-clicked(p);
+                    }
+                    toggle-encryption(v) => {
+                        root.toggle-encryption(v);
+                    }
+                    toggle-hide-clipboard(v) => {
+                        root.toggle-hide-clipboard(v);
+                    }
+                    save-port(p) => {
+                        root.save-port-clicked(p);
+                    }
+                    copy-adb-command => {
+                        root.copy-adb-command-clicked();
+                    }
+                    refresh-status => {
+                        root.refresh-status-clicked();
+                    }
+                }
+            }
+        }
+    }
+}
