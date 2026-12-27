@@ -1,6 +1,6 @@
 # Rust-Only Android Application — Architecture Audit and Migration Plan
 
-- **Repository:** `rcvaram/InterProfileSharing`
+- **Repository:** `rcvaram/ProfileBridge`
 - **Target branch:** `rust-migration`
 - **Plan date:** 2026-12-27
 - **Supersedes:** `rust/docs/option-a-java-android-host-migration-plan.md`
