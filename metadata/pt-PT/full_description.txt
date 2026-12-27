@@ -1,9 +1,14 @@
-Uma ferramenta simples que permite compartilhar mídia e texto com outro perfil de usuário do Android tão facilmente quanto encaminhar para outro aplicativo.
+O ProfileBridge permite partilhar ficheiros, texto, ligações e conteúdo da área de transferência de forma privada entre perfis de utilizador Android isolados no mesmo dispositivo.
 
-Os perfis de usuário do Android permitem isolar aplicativos, possibilitando que usuários mantenham aplicativos sensíveis separados dos menos confiáveis. Nenhum perfil pode acessar os aplicativos, dados ou arquivos de outro perfil, mas isso também significa que não há uma maneira fácil para os usuários de diferentes perfis trocarem informações.
+Mantenha os perfis pessoais, profissionais e outros perfis separados, trocando informações apenas quando o desejar. O ProfileBridge transfere os dados localmente através da interface loopback do dispositivo, sem armazenamento na nuvem, servidores externos ou Google Play Services.
 
-Com este aplicativo, você pode selecionar quais informações deseja compartilhar com outros perfis no mesmo dispositivo. Notificações sobre os dados compartilhados serão exibidas nos outros perfis, permitindo baixar, compartilhar ou copiar do perfil onde os dados estão localizados.
+Funcionalidades:
+- Partilhar um ou vários ficheiros através do menu de partilha do Android.
+- Partilhar texto, ligações e conteúdo da área de transferência.
+- Receber os itens através de notificações Android no perfil de destino.
+- Proteger opcionalmente as transferências com encriptação autenticada baseada numa palavra-passe.
+- Parar uma sessão ativa a partir de qualquer um dos perfis participantes.
 
-Toda a comunicação entre perfis acontece localmente sem necessidade de conexão com a Internet, uso de servidores ou envolvimento de serviços de terceiros.
+Concebido para GrapheneOS e dispositivos Android com vários perfis de utilizador. No GrapheneOS com Android 17 ou posterior, poderá ser necessário conceder uma autorização uma única vez através do ADB. Consulte as instruções de instalação no repositório ProfileBridge.
 
-Sem anúncios. Sem rastreamento. Sem compras no aplicativo. Software livre de código aberto.
+Sem anúncios. Sem rastreamento. Sem compras na aplicação. Software livre e de código aberto.
