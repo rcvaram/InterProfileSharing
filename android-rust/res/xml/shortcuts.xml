@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_edit"
+        android:shortcutId="share_clipboard"
+        android:shortcutShortLabel="@string/shortcut_share_clipboard">
+        <intent
+            android:action="digital.ventral.ips.rust.action.SHARE_CLIPBOARD"
+            android:targetClass="android.app.NativeActivity"
+            android:targetPackage="digital.ventral.ips.rust" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@android:drawable/ic_popup_sync"
+        android:shortcutId="check_shares"
+        android:shortcutShortLabel="@string/shortcut_check_shares">
+        <intent
+            android:action="digital.ventral.ips.rust.action.CHECK_SHARES"
+            android:targetClass="android.app.NativeActivity"
+            android:targetPackage="digital.ventral.ips.rust" />
+    </shortcut>
+</shortcuts>

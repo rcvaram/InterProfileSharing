@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds the Rust + Slint aarch64 shared library (`libips_slint_ui.so`) with 16 KB ELF page
-# alignment (NDK r28+) and packages the GrapheneOS Release 1 APK (`digital.ventral.ips.rust`).
+# Pure-Rust Android APK builder (`android:hasCode="false"`, zero Kotlin/Java, zero `.dex` bytecode).
+# Cross-compiles `libips_slint_ui.so` with 16 KB ELF page alignment (NDK r30) and packages
+# `digital.ventral.ips.rust` directly with Android SDK `aapt2`, `zipalign -P 16`, and `apksigner`.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -11,10 +12,37 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 NDK_VERSION="${NDK_VERSION:-30.0.16248370}"
 export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$NDK_VERSION}"
 
-if [ ! -d "$ANDROID_NDK_ROOT" ]; then
-    echo "ERROR: Android NDK not found at $ANDROID_NDK_ROOT" >&2
+if [ -z "${BUILD_TOOLS_VERSION:-}" ]; then
+    for candidate in 37.0.0 36.0.0 35.0.0 34.0.0; do
+        if [ -d "$ANDROID_HOME/build-tools/$candidate" ]; then
+            BUILD_TOOLS_VERSION="$candidate"
+            break
+        fi
+    done
+fi
+BUILD_TOOLS_VERSION="${BUILD_TOOLS_VERSION:-35.0.0}"
+BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+ANDROID_JAR="${ANDROID_JAR:-$ANDROID_HOME/platforms/android-34/android.jar}"
+
+for req in "$ANDROID_NDK_ROOT" "$BUILD_TOOLS"; do
+    if [ ! -d "$req" ]; then
+        echo "ERROR: Required Android SDK directory missing: $req" >&2
+        exit 1
+    fi
+done
+if [ ! -f "$ANDROID_JAR" ]; then
+    echo "ERROR: Android platform jar not found at $ANDROID_JAR" >&2
     exit 1
 fi
+
+BUILD_TYPE="${1:-Debug}"
+case "$BUILD_TYPE" in
+    Debug|Release) ;;
+    *)
+        echo "Usage: $0 [Debug|Release]" >&2
+        exit 1
+        ;;
+esac
 
 TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
 export CC_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android34-clang"
@@ -23,32 +51,121 @@ export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android34-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 
-echo "=== [1/3] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked) ==="
+echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked) ==="
 (
     cd "$REPO_ROOT/rust"
     cargo build --release --locked -p ips-slint-ui --lib --target aarch64-linux-android
 )
 
-JNI_DIR="$REPO_ROOT/android-rust/rust-app/src/main/jniLibs/arm64-v8a"
-mkdir -p "$JNI_DIR"
-cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$JNI_DIR/libips_slint_ui.so"
-"$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$JNI_DIR/libips_slint_ui.so"
-UNDEF_STL="$("$TOOLCHAIN/bin/llvm-nm" -u -D "$JNI_DIR/libips_slint_ui.so" | grep '_ZNSt6' || true)"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/var/tmp}/ips-pure-rust-apk.XXXXXX")"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+
+SO_PATH="$STAGE_DIR/apk_root/lib/arm64-v8a/libips_slint_ui.so"
+mkdir -p "$(dirname "$SO_PATH")"
+cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$SO_PATH"
+"$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$SO_PATH"
+
+UNDEF_STL="$("$TOOLCHAIN/bin/llvm-nm" -u -D "$SO_PATH" | grep '_ZNSt6' || true)"
 if [ -n "$UNDEF_STL" ]; then
     echo "ERROR: Unresolved C++ STL symbols in libips_slint_ui.so:" >&2
     echo "$UNDEF_STL" >&2
     exit 1
 fi
-READELF_PHDRS="$("$TOOLCHAIN/bin/llvm-readelf" -l "$JNI_DIR/libips_slint_ui.so")"
+READELF_PHDRS="$("$TOOLCHAIN/bin/llvm-readelf" -l "$SO_PATH")"
 if ! printf '%s\n' "$READELF_PHDRS" | grep -E 'LOAD.*0x(4000|10000)' >/dev/null; then
     echo "ERROR: libips_slint_ui.so is missing >=16 KB (0x4000) ELF page alignment" >&2
     exit 1
 fi
-ls -lh "$JNI_DIR/libips_slint_ui.so"
+ls -lh "$SO_PATH"
 
-echo "=== [2/3] Packaging Android APK (digital.ventral.ips.rust) ==="
-BUILD_TYPE="${1:-Debug}"
-"$REPO_ROOT/gradlew" --no-daemon --console=plain -p "$REPO_ROOT/android-rust" ":rust-app:assemble${BUILD_TYPE}"
+echo "=== [2/4] Linking pure-Rust resources & manifest via aapt2 ($BUILD_TYPE) ==="
+AAPT2="$BUILD_TOOLS/aapt2"
+ZIPALIGN="$BUILD_TOOLS/zipalign"
+APKSIGNER="$BUILD_TOOLS/apksigner"
 
-echo "=== [3/3] Done ==="
-find "$REPO_ROOT/android-rust/rust-app/build/outputs/apk" -name "*.apk" -exec ls -lh {} +
+"$AAPT2" compile --dir "$REPO_ROOT/android-rust/res" -o "$STAGE_DIR/res.zip"
+
+AAPT_LINK_ARGS=(
+    -I "$ANDROID_JAR"
+    --manifest "$REPO_ROOT/android-rust/AndroidManifest.xml"
+    -o "$STAGE_DIR/base.apk"
+    "$STAGE_DIR/res.zip"
+)
+if [ "$BUILD_TYPE" = "Debug" ]; then
+    AAPT_LINK_ARGS=(--debug-mode "${AAPT_LINK_ARGS[@]}")
+fi
+"$AAPT2" link "${AAPT_LINK_ARGS[@]}"
+
+# Normalize mtime & strip extra zip attributes (-X) for deterministic uncompressed .so packaging
+TZ=UTC touch -t 198001010000.00 "$SO_PATH"
+(
+    cd "$STAGE_DIR/apk_root"
+    TZ=UTC zip -q -X -0 "$STAGE_DIR/base.apk" lib/arm64-v8a/libips_slint_ui.so
+)
+
+echo "=== [3/4] Enforcing 16 KB APK page alignment & verifying zero DEX bytecode ==="
+ZIPALIGN_HELP="$("$ZIPALIGN" 2>&1 || true)"
+if printf '%s\n' "$ZIPALIGN_HELP" | grep -- '-P <pagesize_kb>' >/dev/null; then
+    "$ZIPALIGN" -f -P 16 4 "$STAGE_DIR/base.apk" "$STAGE_DIR/aligned.apk"
+    "$ZIPALIGN" -c -P 16 4 "$STAGE_DIR/aligned.apk"
+else
+    "$ZIPALIGN" -f -p 4 "$STAGE_DIR/base.apk" "$STAGE_DIR/aligned.apk"
+    "$ZIPALIGN" -c -p 4 "$STAGE_DIR/aligned.apk"
+fi
+
+if unzip -l "$STAGE_DIR/aligned.apk" | grep -E '\.dex$' >/dev/null; then
+    echo "ERROR: Unexpected .dex bytecode found inside pure-Rust APK!" >&2
+    exit 1
+fi
+
+DIST_DIR="$REPO_ROOT/android-rust/dist"
+mkdir -p "$DIST_DIR"
+
+echo "=== [4/4] Finalizing $BUILD_TYPE APK ==="
+if [ "$BUILD_TYPE" = "Debug" ]; then
+    DEBUG_KS="${IPS_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}"
+    if [ ! -f "$DEBUG_KS" ]; then
+        mkdir -p "$(dirname "$DEBUG_KS")"
+        keytool -genkeypair -v \
+            -keystore "$DEBUG_KS" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+    fi
+    OUT_APK="$DIST_DIR/ips-rust-debug.apk"
+    cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
+    "$APKSIGNER" sign \
+        --ks "$DEBUG_KS" \
+        --ks-pass pass:android \
+        --ks-key-alias androiddebugkey \
+        --key-pass pass:android \
+        --v1-signing-enabled false \
+        --v2-signing-enabled true \
+        --v3-signing-enabled true \
+        "$OUT_APK"
+    "$APKSIGNER" verify "$OUT_APK"
+else
+    if [ -n "${IPS_KEYSTORE_PATH:-}" ] && [ -f "${IPS_KEYSTORE_PATH}" ]; then
+        OUT_APK="$DIST_DIR/ips-rust-release.apk"
+        cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
+        "$APKSIGNER" sign \
+            --ks "$IPS_KEYSTORE_PATH" \
+            --ks-pass "env:IPS_KEYSTORE_PASSWORD" \
+            --ks-key-alias "${IPS_KEY_ALIAS:?IPS_KEY_ALIAS required}" \
+            --key-pass "env:IPS_KEY_PASSWORD" \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            "$OUT_APK"
+        "$APKSIGNER" verify "$OUT_APK"
+    else
+        OUT_APK="$DIST_DIR/ips-rust-release-unsigned.apk"
+        cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
+    fi
+fi
+
+ls -lh "$OUT_APK"

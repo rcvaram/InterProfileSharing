@@ -57,6 +57,15 @@ jobs:
           workspaces: |
             rust -> target
 
+      - name: Verify zero handwritten Kotlin or Java in Rust application
+        run: |
+          found="$(find rust android-rust -type f \( -name '*.kt' -o -name '*.java' \))"
+          if [ -n "$found" ]; then
+            echo "ERROR: Handwritten Kotlin/Java source files found in pure-Rust application:"
+            echo "$found"
+            exit 1
+          fi
+
       - name: Check formatting
         working-directory: rust
         run: cargo fmt --all -- --check
@@ -87,13 +96,13 @@ jobs:
           retention-days: 14
 
   android:
-    name: Android ARM64 Rust library and APK integration build
+    name: Pure-Rust ARM64 APK build (zero Kotlin/Java, zero DEX)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java (for keytool and apksigner)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -109,13 +118,14 @@ jobs:
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-34" \
-            "build-tools;34.0.0" \
+            "build-tools;35.0.0" \
             "ndk;30.0.16248370"
           yes | sdkmanager --licenses
 
       - name: Install Rust Android target
         uses: dtolnay/rust-toolchain@stable
         with:
+          components: clippy
           targets: aarch64-linux-android
 
       - name: Cache Rust dependencies
@@ -124,31 +134,29 @@ jobs:
           workspaces: |
             rust -> target
 
-      - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build Rust library and Android debug APK
+      - name: Build pure-Rust Debug and Release APKs
         run: |
-          chmod +x android-rust/build-android.sh gradlew
+          chmod +x android-rust/build-android.sh
           NDK_VERSION=30.0.16248370 ./android-rust/build-android.sh Debug
+          NDK_VERSION=30.0.16248370 ./android-rust/build-android.sh Release
 
-      - name: Verify ARM64 Rust library is packaged in APK
+      - name: Verify ARM64 Rust library and zero DEX bytecode in APK
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t apks < <(find android-rust/rust-app/build/outputs/apk -type f -name '*debug.apk')
-          if [ "${#apks[@]}" -ne 1 ]; then
-            echo "Expected exactly one debug APK, found ${#apks[@]}"
-            printf '%s\n' "${apks[@]}"
+          apk="android-rust/dist/ips-rust-debug.apk"
+          test -f "$apk"
+          unzip -l "$apk" | grep -E 'lib/arm64-v8a/libips_slint_ui\.so$'
+          if unzip -l "$apk" | grep -E '\.dex$'; then
+            echo "ERROR: Unexpected DEX bytecode found in pure-Rust APK!"
             exit 1
           fi
-          unzip -l "${apks[0]}" | grep -E 'lib/arm64-v8a/libips_slint_ui\.so$'
-          echo "Verified APK: ${apks[0]}"
+          echo "Verified pure-Rust zero-DEX APK: $apk"
 
-      - name: Upload Android debug APK
+      - name: Upload pure-Rust Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: inter-profile-sharing-android-arm64-debug
-          path: android-rust/rust-app/build/outputs/apk/**/*.apk
+          name: inter-profile-sharing-pure-rust-arm64
+          path: android-rust/dist/*.apk
           if-no-files-found: error
           retention-days: 14

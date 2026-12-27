@@ -78,9 +78,9 @@ pub trait PlatformCallbacks: Send + Sync + 'static {
     fn load_wrapped_master_key(&self) -> Result<Option<[u8; 32]>, String>;
     fn store_wrapped_master_key(&self, key: &[u8; 32]) -> Result<(), String>;
     fn open_platform_uri_read_fd(&self, uri: &str) -> Result<i32, String>;
-    fn request_pick_files(&self);
-    fn request_share_clipboard(&self);
-    fn copy_text_to_clipboard(&self, label: &str, text: &str);
+    fn request_pick_files(&self) -> Result<String, String>;
+    fn request_share_clipboard(&self) -> Result<String, String>;
+    fn copy_text_to_clipboard(&self, label: &str, text: &str) -> Result<(), String>;
     fn ensure_foreground_server_service(&self, summary: &str);
     fn stop_foreground_server_service(&self);
     fn clear_active_notifications(&self);
@@ -129,9 +129,15 @@ impl PlatformCallbacks for DesktopPlatformCallbacks {
         ))
     }
 
-    fn request_pick_files(&self) {}
-    fn request_share_clipboard(&self) {}
-    fn copy_text_to_clipboard(&self, _label: &str, _text: &str) {}
+    fn request_pick_files(&self) -> Result<String, String> {
+        Err("File selection via Android Share Sheet is only available on Android.".into())
+    }
+    fn request_share_clipboard(&self) -> Result<String, String> {
+        Err("Android clipboard bridge is only available on Android.".into())
+    }
+    fn copy_text_to_clipboard(&self, _label: &str, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn ensure_foreground_server_service(&self, _summary: &str) {}
     fn stop_foreground_server_service(&self) {}
     fn clear_active_notifications(&self) {}
@@ -914,9 +920,15 @@ mod tests {
             Ok(f.into_raw_fd())
         }
 
-        fn request_pick_files(&self) {}
-        fn request_share_clipboard(&self) {}
-        fn copy_text_to_clipboard(&self, _label: &str, _text: &str) {}
+        fn request_pick_files(&self) -> Result<String, String> {
+            Ok("Opened Files app".into())
+        }
+        fn request_share_clipboard(&self) -> Result<String, String> {
+            Ok("Clipboard shared".into())
+        }
+        fn copy_text_to_clipboard(&self, _label: &str, _text: &str) -> Result<(), String> {
+            Ok(())
+        }
         fn ensure_foreground_server_service(&self, _summary: &str) {}
         fn stop_foreground_server_service(&self) {
             self.stop_service_calls

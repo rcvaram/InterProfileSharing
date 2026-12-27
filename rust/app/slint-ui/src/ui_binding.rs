@@ -49,16 +49,48 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
     }
 
     {
+        let weak = window.as_weak();
         let eng = engine.clone();
         window.on_share_files_clicked(move || {
-            eng.callbacks().request_pick_files();
+            let res = eng.callbacks().request_pick_files();
+            if let Some(win) = weak.upgrade() {
+                match res {
+                    Ok(msg) => win.set_status_banner(msg.into()),
+                    Err(err) => win.set_status_banner(format!("Files launch failed: {err}").into()),
+                }
+            }
         });
     }
 
     {
+        let weak = window.as_weak();
         let eng = engine.clone();
         window.on_share_clipboard_clicked(move || {
-            eng.callbacks().request_share_clipboard();
+            if let Some(win) = weak.upgrade() {
+                win.set_busy(true);
+            }
+            let w = weak.clone();
+            let e = eng.clone();
+            std::thread::spawn(move || {
+                let res = e.callbacks().request_share_clipboard();
+                let snap = e.snapshot();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(win) = w.upgrade() {
+                        win.set_busy(false);
+                        apply_snapshot(&win, &snap);
+                        match res {
+                            Ok(summary) => {
+                                win.set_status_banner(format!("Active: {summary}").into());
+                            }
+                            Err(err) => {
+                                win.set_status_banner(
+                                    format!("Clipboard share failed: {err}").into(),
+                                );
+                            }
+                        }
+                    }
+                });
+            });
         });
     }
 
@@ -68,10 +100,18 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         window.on_copy_adb_command_clicked(move || {
             let snap = eng.snapshot();
             if !snap.adb_grant_command.is_empty() {
-                eng.callbacks()
+                let res = eng
+                    .callbacks()
                     .copy_text_to_clipboard("IPS ADB Command", &snap.adb_grant_command);
                 if let Some(win) = weak.upgrade() {
-                    win.set_status_banner("ADB grant command copied to clipboard.".into());
+                    match res {
+                        Ok(()) => {
+                            win.set_status_banner("ADB grant command copied to clipboard.".into())
+                        }
+                        Err(err) => {
+                            win.set_status_banner(format!("Clipboard copy failed: {err}").into())
+                        }
+                    }
                 }
             }
         });

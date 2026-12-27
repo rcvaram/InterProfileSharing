@@ -83,11 +83,7 @@ impl PureRustAndroidCallbacks {
         let ctx_ref = self.app_context.clone();
         env.with_local_frame(64, |env| -> jni::errors::Result<Result<T, String>> {
             let res = f(env, ctx_ref.as_obj());
-            if env.exception_check().unwrap_or(false) {
-                let _ = env.exception_describe();
-                let _ = env.exception_clear();
-            }
-            Ok(res)
+            Ok(finalize_jni_result(env, res))
         })
         .map_err(|e| e.to_string())?
     }
@@ -103,14 +99,57 @@ impl PureRustAndroidCallbacks {
         let ctx_ref = self.current_activity_or_app();
         env.with_local_frame(64, |env| -> jni::errors::Result<Result<T, String>> {
             let res = f(env, ctx_ref.as_obj());
-            if env.exception_check().unwrap_or(false) {
-                let _ = env.exception_describe();
-                let _ = env.exception_clear();
-            }
-            Ok(res)
+            Ok(finalize_jni_result(env, res))
         })
         .map_err(|e| e.to_string())?
     }
+}
+
+fn take_jni_exception_class(env: &mut JNIEnv<'_>) -> Option<String> {
+    if !env.exception_check().unwrap_or(false) {
+        return None;
+    }
+    let exc = env.exception_occurred().ok()?;
+    let _ = env.exception_clear();
+    if exc.is_null() {
+        return Some("java.lang.Throwable".into());
+    }
+    let cls_name = (|| -> Option<String> {
+        let cls_obj = env
+            .call_method(&exc, "getClass", "()Ljava/lang/Class;", &[])
+            .ok()?
+            .l()
+            .ok()?;
+        if cls_obj.is_null() {
+            return None;
+        }
+        let name_obj = env
+            .call_method(&cls_obj, "getName", "()Ljava/lang/String;", &[])
+            .ok()?
+            .l()
+            .ok()?;
+        if name_obj.is_null() {
+            return None;
+        }
+        env.get_string(&JString::from(name_obj))
+            .ok()
+            .map(Into::into)
+    })();
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    Some(cls_name.unwrap_or_else(|| "java.lang.Throwable".into()))
+}
+
+fn finalize_jni_result<T>(env: &mut JNIEnv<'_>, res: Result<T, String>) -> Result<T, String> {
+    if let Some(exc_cls) = take_jni_exception_class(env) {
+        log::warn!("JNI call raised Java exception: {exc_cls}");
+        return match res {
+            Ok(_) => Err(format!("Android framework exception: {exc_cls}")),
+            Err(e) => Err(format!("{e} ({exc_cls})")),
+        };
+    }
+    res
 }
 
 fn check_permission(env: &mut JNIEnv<'_>, ctx: &JObject<'_>, perm: &str) -> bool {
@@ -276,71 +315,175 @@ impl PlatformCallbacks for PureRustAndroidCallbacks {
         self.with_env(|env, ctx| open_detached_read_fd(env, ctx, &dir, &uri_owned))
     }
 
-    fn request_pick_files(&self) {
-        let _ = self.with_focused_context(|env, ctx| {
-            let act_j = env
-                .new_string("android.intent.action.VIEW_DOWNLOADS")
+    fn request_pick_files(&self) -> Result<String, String> {
+        let res = self.with_focused_context(|env, ctx| {
+            let pm = env
+                .call_method(
+                    ctx,
+                    "getPackageManager",
+                    "()Landroid/content/pm/PackageManager;",
+                    &[],
+                )
+                .map_err(|e| e.to_string())?
+                .l()
                 .map_err(|e| e.to_string())?;
-            let intent = env
+            if pm.is_null() {
+                return Err("PackageManager unavailable".into());
+            }
+
+            // 1. Prefer launching GrapheneOS / AOSP Files app (`MAIN` + `CATEGORY_APP_FILES`).
+            let main_j = env
+                .new_string("android.intent.action.MAIN")
+                .map_err(|e| e.to_string())?;
+            let files_intent = env
                 .new_object(
                     "android/content/Intent",
                     "(Ljava/lang/String;)V",
-                    &[JValue::Object(&JObject::from(act_j))],
+                    &[JValue::Object(&JObject::from(main_j))],
                 )
                 .map_err(|e| e.to_string())?;
-            let _ = env.call_method(
-                &intent,
+            let cat_j = env
+                .new_string("android.intent.category.APP_FILES")
+                .map_err(|e| e.to_string())?;
+            env.call_method(
+                &files_intent,
+                "addCategory",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                &[JValue::Object(&JObject::from(cat_j))],
+            )
+            .map_err(|e| e.to_string())?;
+            env.call_method(
+                &files_intent,
                 "addFlags",
                 "(I)Landroid/content/Intent;",
                 &[JValue::Int(INTENT_FLAG_ACTIVITY_NEW_TASK)],
-            );
-            show_toast(env, ctx, "Select file(s) -> Share -> IPS (Rust)", true);
-            let _ = env.call_method(
+            )
+            .map_err(|e| e.to_string())?;
+
+            let resolved_primary = env
+                .call_method(
+                    &pm,
+                    "resolveActivity",
+                    "(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;",
+                    &[JValue::Object(&files_intent), JValue::Int(0)],
+                )
+                .map_err(|e| e.to_string())?
+                .l()
+                .map_err(|e| e.to_string())?;
+
+            let chosen_intent = if !resolved_primary.is_null() {
+                files_intent
+            } else {
+                let dl_j = env
+                    .new_string("android.intent.action.VIEW_DOWNLOADS")
+                    .map_err(|e| e.to_string())?;
+                let dl_intent = env
+                    .new_object(
+                        "android/content/Intent",
+                        "(Ljava/lang/String;)V",
+                        &[JValue::Object(&JObject::from(dl_j))],
+                    )
+                    .map_err(|e| e.to_string())?;
+                env.call_method(
+                    &dl_intent,
+                    "addFlags",
+                    "(I)Landroid/content/Intent;",
+                    &[JValue::Int(INTENT_FLAG_ACTIVITY_NEW_TASK)],
+                )
+                .map_err(|e| e.to_string())?;
+                let resolved_dl = env
+                    .call_method(
+                        &pm,
+                        "resolveActivity",
+                        "(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;",
+                        &[JValue::Object(&dl_intent), JValue::Int(0)],
+                    )
+                    .map_err(|e| e.to_string())?
+                    .l()
+                    .map_err(|e| e.to_string())?;
+                if resolved_dl.is_null() {
+                    return Err(
+                        "No system Files app found; share files via any app's Share menu.".into(),
+                    );
+                }
+                dl_intent
+            };
+
+            env.call_method(
                 ctx,
                 "startActivity",
                 "(Landroid/content/Intent;)V",
-                &[JValue::Object(&intent)],
+                &[JValue::Object(&chosen_intent)],
+            )
+            .map_err(|e| format!("startActivity failed: {e}"))?;
+
+            show_toast(
+                env,
+                ctx,
+                "Long-press file(s) -> tap Share -> IPS (Rust)",
+                true,
             );
-            Ok(())
+            Ok("Opened Files app: select file(s) -> tap Share -> IPS (Rust).".to_string())
         });
+
+        match &res {
+            Ok(_) => log::info!("Launched system Files app for Share Sheet file selection"),
+            Err(err) => log::error!("Failed launching system Files app: {err}"),
+        }
+        res
     }
 
-    fn request_share_clipboard(&self) {
-        let Some(engine) = GLOBAL_ENGINE.get().cloned() else {
-            return;
-        };
-        let bridge = match GLOBAL_ANDROID_BRIDGE.get().cloned() {
-            Some(b) => b,
-            None => return,
-        };
-        std::thread::spawn(move || {
-            let _ = share_clipboard_from_focused_context(&bridge, &engine);
-        });
+    fn request_share_clipboard(&self) -> Result<String, String> {
+        let engine = GLOBAL_ENGINE
+            .get()
+            .cloned()
+            .ok_or_else(|| "AppEngine not initialized".to_string())?;
+        let bridge = GLOBAL_ANDROID_BRIDGE
+            .get()
+            .cloned()
+            .ok_or_else(|| "Android bridge not initialized".to_string())?;
+        let res = share_clipboard_from_focused_context(&bridge, &engine);
+        match &res {
+            Ok(summary) => log::info!("Shared clipboard content ({summary})"),
+            Err(err) => log::warn!("Clipboard share failed: {err}"),
+        }
+        res
     }
 
-    fn copy_text_to_clipboard(&self, label: &str, text: &str) {
+    fn copy_text_to_clipboard(&self, label: &str, text: &str) -> Result<(), String> {
         let lbl = label.to_string();
         let txt = text.to_string();
-        let _ = self.with_env(|env, ctx| {
+        let res = self.with_env(|env, ctx| {
             set_clipboard_plain_text(env, ctx, &lbl, &txt)?;
             show_toast(env, ctx, "Copied to clipboard", false);
             Ok(())
         });
+        if let Err(err) = &res {
+            log::error!("Failed copying text to clipboard: {err}");
+        }
+        res
     }
 
     fn ensure_foreground_server_service(&self, summary: &str) {
         let s = summary.to_string();
-        let _ = self.with_env(|env, ctx| post_local_server_notification(env, ctx, &s));
+        if let Err(err) = self.with_env(|env, ctx| post_local_server_notification(env, ctx, &s)) {
+            log::warn!("Failed posting local server notification: {err}");
+        }
     }
 
     fn stop_foreground_server_service(&self) {
         clear_staging(&self.no_backup_dir);
-        let _ =
-            self.with_env(|env, ctx| cancel_notification(env, ctx, LOCAL_SERVER_NOTIFICATION_ID));
+        if let Err(err) =
+            self.with_env(|env, ctx| cancel_notification(env, ctx, LOCAL_SERVER_NOTIFICATION_ID))
+        {
+            log::warn!("Failed cancelling local server notification: {err}");
+        }
     }
 
     fn clear_active_notifications(&self) {
-        let _ = self.with_env(cancel_all_notifications);
+        if let Err(err) = self.with_env(cancel_all_notifications) {
+            log::warn!("Failed clearing active notifications: {err}");
+        }
     }
 
     fn has_active_notifications(&self) -> bool {
@@ -350,7 +493,9 @@ impl PlatformCallbacks for PureRustAndroidCallbacks {
 
     fn post_notifications(&self, items: &[NotificationPlanItem]) {
         let owned = items.to_vec();
-        let _ = self.with_env(|env, ctx| post_notification_plan(env, ctx, &owned));
+        if let Err(err) = self.with_env(|env, ctx| post_notification_plan(env, ctx, &owned)) {
+            log::error!("Failed posting notification plan: {err}");
+        }
     }
 }
 
@@ -693,6 +838,15 @@ fn handle_startup_intent(
         })
         .unwrap_or_default();
 
+    log::info!(
+        "Handling NativeActivity startup intent: action='{}'",
+        if action.is_empty() {
+            "<empty>"
+        } else {
+            &action
+        }
+    );
+
     match action.as_str() {
         ACTION_STOP_LOCAL => {
             engine.stop_local_server();
@@ -821,6 +975,107 @@ fn handle_startup_intent(
     }
 }
 
+fn extract_uris_from_share_intent<'local>(
+    env: &mut JNIEnv<'local>,
+    intent: &JObject<'_>,
+    is_multiple: bool,
+) -> Result<Vec<JObject<'local>>, String> {
+    let mut uris = Vec::new();
+    let uri_cls = env
+        .find_class("android/net/Uri")
+        .map_err(|e| e.to_string())?;
+    let key_j = env
+        .new_string("android.intent.extra.STREAM")
+        .map_err(|e| e.to_string())?;
+    let key_obj = JObject::from(key_j);
+    let uri_cls_obj = JObject::from(uri_cls);
+
+    if is_multiple {
+        let list_obj = env
+            .call_method(
+                intent,
+                "getParcelableArrayListExtra",
+                "(Ljava/lang/String;Ljava/lang/Class;)Ljava/util/ArrayList;",
+                &[JValue::Object(&key_obj), JValue::Object(&uri_cls_obj)],
+            )
+            .and_then(|v| v.l())
+            .unwrap_or_else(|_| JObject::null());
+        let _ = take_jni_exception_class(env);
+        if !list_obj.is_null() {
+            let size = env
+                .call_method(&list_obj, "size", "()I", &[])
+                .and_then(|v| v.i())
+                .unwrap_or(0);
+            for idx in 0..size {
+                let elem = env
+                    .call_method(
+                        &list_obj,
+                        "get",
+                        "(I)Ljava/lang/Object;",
+                        &[JValue::Int(idx)],
+                    )
+                    .map_err(|e| e.to_string())?
+                    .l()
+                    .map_err(|e| e.to_string())?;
+                if !elem.is_null() {
+                    uris.push(elem);
+                }
+            }
+        }
+    } else {
+        let uri_obj = env
+            .call_method(
+                intent,
+                "getParcelableExtra",
+                "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
+                &[JValue::Object(&key_obj), JValue::Object(&uri_cls_obj)],
+            )
+            .and_then(|v| v.l())
+            .unwrap_or_else(|_| JObject::null());
+        let _ = take_jni_exception_class(env);
+        if !uri_obj.is_null() {
+            uris.push(uri_obj);
+        }
+    }
+
+    // Fallback to Intent.getClipData() for apps that attach shared file URIs only via ClipData.
+    if uris.is_empty() {
+        let clip = env
+            .call_method(intent, "getClipData", "()Landroid/content/ClipData;", &[])
+            .and_then(|v| v.l())
+            .unwrap_or_else(|_| JObject::null());
+        let _ = take_jni_exception_class(env);
+        if !clip.is_null() {
+            let count = env
+                .call_method(&clip, "getItemCount", "()I", &[])
+                .and_then(|v| v.i())
+                .unwrap_or(0);
+            for i in 0..count {
+                let item = env
+                    .call_method(
+                        &clip,
+                        "getItemAt",
+                        "(I)Landroid/content/ClipData$Item;",
+                        &[JValue::Int(i)],
+                    )
+                    .and_then(|v| v.l())
+                    .unwrap_or_else(|_| JObject::null());
+                if !item.is_null() {
+                    let u = env
+                        .call_method(&item, "getUri", "()Landroid/net/Uri;", &[])
+                        .and_then(|v| v.l())
+                        .unwrap_or_else(|_| JObject::null());
+                    if !u.is_null() {
+                        uris.push(u);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(uris)
+}
+
 fn process_incoming_share_intent(
     env: &mut JNIEnv<'_>,
     activity: &JObject<'_>,
@@ -829,128 +1084,59 @@ fn process_incoming_share_intent(
     engine: &Arc<AppEngine>,
     no_backup_dir: &std::path::Path,
 ) -> Result<String, String> {
-    if action == "android.intent.action.SEND" {
-        let mime_type: String = env
-            .call_method(intent, "getType", "()Ljava/lang/String;", &[])
-            .and_then(|v| v.l())
-            .ok()
-            .and_then(|o| {
-                if o.is_null() {
-                    None
-                } else {
-                    env.get_string(&JString::from(o)).ok().map(Into::into)
-                }
-            })
-            .unwrap_or_default();
+    let is_multiple = action == "android.intent.action.SEND_MULTIPLE";
+    let uris = extract_uris_from_share_intent(env, intent, is_multiple)?;
 
-        if mime_type.starts_with("text/") {
-            if let Some(shared_text) =
-                get_intent_string_extra(env, intent, "android.intent.extra.TEXT")
-            {
-                if !shared_text.trim().is_empty() {
-                    return engine.share_text(shared_text);
+    // Always prioritize attached file/stream URIs over EXTRA_TEXT captions (critical for .vcf, .txt, and captioned media).
+    if !uris.is_empty() {
+        let mut staged_items = Vec::with_capacity(uris.len());
+        for (idx, u) in uris.iter().enumerate() {
+            match resolve_and_stage_uri(env, activity, no_backup_dir, u) {
+                Ok(staged) => {
+                    log::info!(
+                        "Staged incoming share URI #{idx} ({} bytes, mime={})",
+                        staged.size_bytes,
+                        staged.mime_type
+                    );
+                    staged_items.push(staged);
+                }
+                Err(err) => {
+                    log::error!("Failed staging incoming share URI #{idx}: {err}");
+                    return Err(format!("failed staging shared file #{}: {err}", idx + 1));
                 }
             }
         }
 
-        let uri_cls = env
-            .find_class("android/net/Uri")
-            .map_err(|e| e.to_string())?;
-        let key_j = env
-            .new_string("android.intent.extra.STREAM")
-            .map_err(|e| e.to_string())?;
-        let uri_obj = env
-            .call_method(
-                intent,
-                "getParcelableExtra",
-                "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
-                &[
-                    JValue::Object(&JObject::from(key_j)),
-                    JValue::Object(&JObject::from(uri_cls)),
-                ],
-            )
-            .map_err(|e| e.to_string())?
-            .l()
-            .map_err(|e| e.to_string())?;
-        if !uri_obj.is_null() {
-            let staged = resolve_and_stage_uri(env, activity, no_backup_dir, &uri_obj)?;
-            return engine.share_platform_uri(
-                staged.staged_uri,
-                staged.display_name,
-                Some(staged.mime_type),
-                Some(staged.size_bytes),
-            );
+        let count = staged_items.len();
+        let mut summary = String::new();
+        for item in staged_items {
+            summary = engine.share_platform_uri(
+                item.staged_uri,
+                item.display_name,
+                Some(item.mime_type),
+                Some(item.size_bytes),
+            )?;
         }
+        log::info!("Activated local sharing server for {count} incoming file(s)");
+        return Ok(summary);
+    }
 
-        // Fallback if a sender shared plain text with non-text/* MIME
+    if !is_multiple {
         if let Some(shared_text) = get_intent_string_extra(env, intent, "android.intent.extra.TEXT")
         {
             if !shared_text.trim().is_empty() {
-                return engine.share_text(shared_text);
+                let len = shared_text.len();
+                let summary = engine.share_text(shared_text)?;
+                log::info!("Activated local sharing server for incoming text ({len} bytes)");
+                return Ok(summary);
             }
         }
-        return Err("incoming SEND intent contained no stream or text".into());
     }
 
-    // ACTION_SEND_MULTIPLE
-    let uri_cls = env
-        .find_class("android/net/Uri")
-        .map_err(|e| e.to_string())?;
-    let key_j = env
-        .new_string("android.intent.extra.STREAM")
-        .map_err(|e| e.to_string())?;
-    let list_obj = env
-        .call_method(
-            intent,
-            "getParcelableArrayListExtra",
-            "(Ljava/lang/String;Ljava/lang/Class;)Ljava/util/ArrayList;",
-            &[
-                JValue::Object(&JObject::from(key_j)),
-                JValue::Object(&JObject::from(uri_cls)),
-            ],
-        )
-        .map_err(|e| e.to_string())?
-        .l()
-        .map_err(|e| e.to_string())?;
-    if list_obj.is_null() {
-        return Err("incoming SEND_MULTIPLE intent contained no files".into());
-    }
-    let size = env
-        .call_method(&list_obj, "size", "()I", &[])
-        .map_err(|e| e.to_string())?
-        .i()
-        .map_err(|e| e.to_string())?;
-    if size <= 0 {
-        return Err("incoming SEND_MULTIPLE list is empty".into());
-    }
-
-    let mut staged_items = Vec::new();
-    for idx in 0..size {
-        let elem = env
-            .call_method(
-                &list_obj,
-                "get",
-                "(I)Ljava/lang/Object;",
-                &[JValue::Int(idx)],
-            )
-            .map_err(|e| e.to_string())?
-            .l()
-            .map_err(|e| e.to_string())?;
-        if !elem.is_null() {
-            staged_items.push(resolve_and_stage_uri(env, activity, no_backup_dir, &elem)?);
-        }
-    }
-
-    let mut summary = String::new();
-    for item in staged_items {
-        summary = engine.share_platform_uri(
-            item.staged_uri,
-            item.display_name,
-            Some(item.mime_type),
-            Some(item.size_bytes),
-        )?;
-    }
-    Ok(summary)
+    log::warn!("Incoming {action} intent had neither accessible stream URIs nor text");
+    Err(format!(
+        "incoming {action} intent contained no accessible stream or text"
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -998,7 +1184,8 @@ fn execute_single_download_action(
     let dl_res = download_verified_to_mediastore(env, activity, engine, share_id, &safe_name, mime);
 
     match dl_res {
-        Err(_err) => {
+        Err(err) => {
+            log::error!("Verified single-file download failed for share_id={share_id}: {err}");
             show_toast(
                 env,
                 activity,
@@ -1027,6 +1214,9 @@ fn execute_single_download_action(
             }
         }
         Ok(uri_global) => {
+            log::info!(
+                "Verified single-file download committed to MediaStore.Downloads for share_id={share_id}"
+            );
             if !share_after {
                 show_toast(
                     env,

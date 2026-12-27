@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shortcut_share_files">Share Files</string>
+    <string name="app_name">IPS (Rust)</string>
     <string name="shortcut_share_clipboard">Share Clipboard</string>
+    <string name="shortcut_check_shares">Check Shared Items</string>
 </resources>

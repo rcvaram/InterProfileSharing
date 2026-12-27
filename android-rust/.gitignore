@@ -1,5 +1,3 @@
-.gradle/
 build/
-rust-app/build/
-rust-app/src/main/jniLibs/
+dist/
 local.properties
