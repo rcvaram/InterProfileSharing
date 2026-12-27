@@ -1,9 +1,14 @@
-This is a simple Tool allowing you to share media and text with another Android User Profile as easily as forwarding it to another App.
+ProfileBridge is a privacy-focused way to share files, text, links, and clipboard contents between isolated Android user profiles on the same device.
 
-Android's User Profiles allow isolating Apps from each other such that users are able to keep sensitive applications separate from less trustworthy ones. No profile can access the apps, app data or files of another profile,  but that also means that there's no easy way for for users of profiles to exchange information.
+Keep work, personal, and other profiles separate without losing the ability to exchange information when you choose. ProfileBridge sends items locally over the device's loopback interface; it does not rely on cloud storage, external servers, or Google Play Services.
 
-With this App you'll be able to select which information you'd like to share with other profiles on the same device. Notifications about the shared data will be shown in the other profiles allowing you to download, share or copy it from the profile the data is located in.
+Features:
+- Share one or multiple files from Android's system share sheet.
+- Share text, links, and clipboard contents.
+- Receive items through Android notifications in the destination profile.
+- Optionally protect transfers with password-based authenticated encryption.
+- Stop an active sharing session from either participating profile.
 
-All inter-profile communications happen locally without requiring an Internet connection, the use of servers, or involvement of 3rd party services.
+Designed for GrapheneOS and Android devices with multiple user profiles. Android 17+ on GrapheneOS may require a one-time permission grant using ADB; follow the installation instructions in the ProfileBridge repository.
 
-No Ads. No Tracking. No In-App Purchases. Free Open Source Software.
+No ads. No tracking. No in-app purchases. Free and open-source software.
