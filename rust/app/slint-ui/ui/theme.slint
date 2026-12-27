@@ -1,0 +1,69 @@
+// Design tokens for Inter Profile Sharing (dark-first, Material 3-inspired).
+export global Theme {
+    // Colour
+    out property <color> background: #0f1115;
+    out property <color> surface: #171a21;
+    out property <color> surface-high: #1f242d;
+    out property <color> outline: #2b313c;
+    out property <color> on-surface: #e6e9ef;
+    out property <color> on-surface-variant: #a3acba;
+    out property <color> primary: #7cacf8;
+    out property <color> on-primary: #0b2447;
+    out property <color> primary-container: #1c3558;
+    out property <color> success: #5fd39a;
+    out property <color> success-container: #12291f;
+    out property <color> warning: #f2b84b;
+    out property <color> warning-container: #33270f;
+    out property <color> error: #ff8a8a;
+    out property <color> error-container: #3a1d21;
+    out property <color> disabled-content: #6b7380;
+
+    // Spacing (8 dp scale)
+    out property <length> space-xs: 4px;
+    out property <length> space-sm: 8px;
+    out property <length> space-md: 16px;
+    out property <length> space-lg: 24px;
+
+    // Shape
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 12px;
+    out property <length> radius-lg: 16px;
+
+    // Component dimensions
+    out property <length> touch-target: 48px;
+    out property <length> icon-size: 24px;
+    out property <length> app-bar-height: 64px;
+    out property <length> content-max-width: 640px;
+
+    // Typography
+    out property <length> text-title: 22px;
+    out property <length> text-body: 15px;
+    out property <length> text-secondary: 13px;
+    out property <length> text-caption: 12px;
+
+    pure public function level-color(level: string) -> color {
+        if (level == "ready" || level == "success") {
+            return Theme.success;
+        }
+        if (level == "warning") {
+            return Theme.warning;
+        }
+        if (level == "blocked" || level == "error") {
+            return Theme.error;
+        }
+        return Theme.primary;
+    }
+
+    pure public function level-container(level: string) -> color {
+        if (level == "ready" || level == "success") {
+            return Theme.success-container;
+        }
+        if (level == "warning") {
+            return Theme.warning-container;
+        }
+        if (level == "blocked" || level == "error") {
+            return Theme.error-container;
+        }
+        return Theme.primary-container;
+    }
+}

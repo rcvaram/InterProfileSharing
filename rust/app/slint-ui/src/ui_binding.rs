@@ -4,6 +4,41 @@ use slint::ComponentHandle;
 use std::sync::Arc;
 use zeroize::Zeroize;
 
+/// Presentation-only severity for feedback banners.
+#[derive(Clone, Copy)]
+enum BannerLevel {
+    Info,
+    Success,
+    Error,
+}
+
+impl BannerLevel {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Success => "success",
+            Self::Error => "error",
+        }
+    }
+}
+
+fn set_banner(window: &MainWindow, level: BannerLevel, msg: impl Into<slint::SharedString>) {
+    window.set_status_banner_level(level.as_str().into());
+    window.set_status_banner(msg.into());
+}
+
+/// Classifies engine/asynchronous messages that arrive as plain strings (e.g. picker results).
+fn classify_banner(msg: &str) -> BannerLevel {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("failed") || lower.contains("error") || lower.contains("permission") {
+        BannerLevel::Error
+    } else if lower.starts_with("active:") || lower.starts_with("sharing ") {
+        BannerLevel::Success
+    } else {
+        BannerLevel::Info
+    }
+}
+
 pub fn apply_snapshot(window: &MainWindow, snap: &UiSnapshot) {
     window.set_readiness_level(snap.readiness_level.into());
     window.set_readiness_title(snap.readiness_title.clone().into());
@@ -48,7 +83,8 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                 if let Some(win) = w.upgrade() {
                     win.set_busy(false);
                     apply_snapshot(&win, &snap);
-                    win.set_status_banner(msg.into());
+                    let level = classify_banner(&msg);
+                    set_banner(&win, level, msg);
                 }
             });
         }));
@@ -71,8 +107,12 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             let res = eng.callbacks().request_pick_files();
             if let Some(win) = weak.upgrade() {
                 match res {
-                    Ok(msg) => win.set_status_banner(msg.into()),
-                    Err(err) => win.set_status_banner(format!("File picker failed: {err}").into()),
+                    Ok(msg) => set_banner(&win, BannerLevel::Info, msg),
+                    Err(err) => set_banner(
+                        &win,
+                        BannerLevel::Error,
+                        format!("File picker failed: {err}"),
+                    ),
                 }
             }
         });
@@ -96,11 +136,17 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                         apply_snapshot(&win, &snap);
                         match res {
                             Ok(summary) => {
-                                win.set_status_banner(format!("Active: {summary}").into());
+                                set_banner(
+                                    &win,
+                                    BannerLevel::Success,
+                                    format!("Active: {summary}"),
+                                );
                             }
                             Err(err) => {
-                                win.set_status_banner(
-                                    format!("Clipboard share failed: {err}").into(),
+                                set_banner(
+                                    &win,
+                                    BannerLevel::Error,
+                                    format!("Clipboard share failed: {err}"),
                                 );
                             }
                         }
@@ -121,12 +167,16 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                     .copy_text_to_clipboard("IPS ADB Command", &snap.adb_grant_command);
                 if let Some(win) = weak.upgrade() {
                     match res {
-                        Ok(()) => {
-                            win.set_status_banner("ADB grant command copied to clipboard.".into())
-                        }
-                        Err(err) => {
-                            win.set_status_banner(format!("Clipboard copy failed: {err}").into())
-                        }
+                        Ok(()) => set_banner(
+                            &win,
+                            BannerLevel::Success,
+                            "ADB grant command copied to clipboard.",
+                        ),
+                        Err(err) => set_banner(
+                            &win,
+                            BannerLevel::Error,
+                            format!("Clipboard copy failed: {err}"),
+                        ),
                     }
                 }
             }
@@ -156,10 +206,18 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                         match res {
                             Ok(summary) => {
                                 win.set_draft_text("".into());
-                                win.set_status_banner(format!("Active: {summary}").into());
+                                set_banner(
+                                    &win,
+                                    BannerLevel::Success,
+                                    format!("Active: {summary}"),
+                                );
                             }
                             Err(err) => {
-                                win.set_status_banner(format!("Share failed: {err}").into());
+                                set_banner(
+                                    &win,
+                                    BannerLevel::Error,
+                                    format!("Share failed: {err}"),
+                                );
                             }
                         }
                     }
@@ -180,7 +238,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(win) = w.upgrade() {
                         apply_snapshot(&win, &snap);
-                        win.set_status_banner("Stopped local sharing.".into());
+                        set_banner(&win, BannerLevel::Success, "Stopped local sharing.");
                     }
                 });
             });
@@ -193,7 +251,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         window.on_check_remote_clicked(move || {
             if let Some(win) = weak.upgrade() {
                 win.set_busy(true);
-                win.set_status_banner("Checking other profiles…".into());
+                set_banner(&win, BannerLevel::Info, "Checking other profiles…");
             }
             let w = weak.clone();
             let e = eng.clone();
@@ -205,8 +263,8 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                         win.set_busy(false);
                         apply_snapshot(&win, &snap);
                         match res {
-                            Ok(msg) => win.set_status_banner(msg.into()),
-                            Err(err) => win.set_status_banner(err.into()),
+                            Ok(msg) => set_banner(&win, BannerLevel::Info, msg),
+                            Err(err) => set_banner(&win, BannerLevel::Error, err),
                         }
                     }
                 });
@@ -226,19 +284,24 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             std::thread::spawn(move || {
                 let res = e.stop_remote_server();
                 let snap = e.snapshot();
-                let _ =
-                    slint::invoke_from_event_loop(move || {
-                        if let Some(win) = w.upgrade() {
-                            win.set_busy(false);
-                            apply_snapshot(&win, &snap);
-                            match res {
-                                Ok(()) => win
-                                    .set_status_banner("Stopped sharing in remote profile.".into()),
-                                Err(err) => win
-                                    .set_status_banner(format!("Remote stop failed: {err}").into()),
-                            }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(win) = w.upgrade() {
+                        win.set_busy(false);
+                        apply_snapshot(&win, &snap);
+                        match res {
+                            Ok(()) => set_banner(
+                                &win,
+                                BannerLevel::Success,
+                                "Stopped sharing in remote profile.",
+                            ),
+                            Err(err) => set_banner(
+                                &win,
+                                BannerLevel::Error,
+                                format!("Remote stop failed: {err}"),
+                            ),
                         }
-                    });
+                    }
+                });
             });
         });
     }
@@ -251,7 +314,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             if let Some(win) = weak.upgrade() {
                 win.set_busy(true);
                 win.set_password_input("".into());
-                win.set_status_banner("Deriving Argon2id key…".into());
+                set_banner(&win, BannerLevel::Info, "Deriving Argon2id key…");
             }
             let w = weak.clone();
             let e = eng.clone();
@@ -264,12 +327,16 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                         win.set_busy(false);
                         apply_snapshot(&win, &snap);
                         match res {
-                            Ok(()) => win.set_status_banner(
-                                "Sharing Password configured & encryption enabled.".into(),
+                            Ok(()) => set_banner(
+                                &win,
+                                BannerLevel::Success,
+                                "Sharing password saved and authenticated encryption enabled.",
                             ),
-                            Err(err) => {
-                                win.set_status_banner(format!("Password error: {err}").into())
-                            }
+                            Err(err) => set_banner(
+                                &win,
+                                BannerLevel::Error,
+                                format!("Password error: {err}"),
+                            ),
                         }
                     }
                 });
@@ -285,7 +352,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             if let Some(win) = weak.upgrade() {
                 apply_snapshot(&win, &eng.snapshot());
                 if let Err(err) = res {
-                    win.set_status_banner(err.into());
+                    set_banner(&win, BannerLevel::Error, err);
                 }
             }
         });
@@ -310,10 +377,39 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             if let Some(win) = weak.upgrade() {
                 apply_snapshot(&win, &eng.snapshot());
                 match res {
-                    Ok(p) => win.set_status_banner(format!("Loopback port set to {p}.").into()),
-                    Err(err) => win.set_status_banner(err.into()),
+                    Ok(p) => set_banner(
+                        &win,
+                        BannerLevel::Success,
+                        format!("Loopback port set to {p}."),
+                    ),
+                    Err(err) => set_banner(&win, BannerLevel::Error, err),
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn banner_classification_matches_message_semantics() {
+        assert!(matches!(
+            classify_banner("File picker failed: boom"),
+            BannerLevel::Error
+        ));
+        assert!(matches!(
+            classify_banner("Cross-profile permission required"),
+            BannerLevel::Error
+        ));
+        assert!(matches!(
+            classify_banner("Active: 2 files"),
+            BannerLevel::Success
+        ));
+        assert!(matches!(
+            classify_banner("File selection cancelled."),
+            BannerLevel::Info
+        ));
     }
 }

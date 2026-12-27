@@ -1,0 +1,69 @@
+import { Theme } from "../theme.slint";
+
+// Reflects engine state via `checked`; emits the *requested* value through `toggled`.
+export component SwitchRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    min-height: Theme.touch-target;
+    accessible-role: switch;
+    accessible-label: root.title;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-description: root.detail;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-md;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.space-xs;
+            Text {
+                text: root.title;
+                color: root.enabled ? Theme.on-surface : Theme.disabled-content;
+                font-size: Theme.text-body;
+                wrap: word-wrap;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 52px;
+                height: 32px;
+                border-radius: 16px;
+                background: !root.enabled ? Theme.surface-high
+                    : root.checked ? Theme.primary : Theme.outline;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    y: 4px;
+                    x: root.checked ? 24px : 4px;
+                    background: root.checked ? Theme.on-primary : Theme.on-surface-variant;
+                    animate x { duration: 120ms; }
+                }
+            }
+        }
+    }
+}

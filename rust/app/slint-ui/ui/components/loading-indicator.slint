@@ -1,0 +1,28 @@
+import { Theme } from "../theme.slint";
+
+// Indeterminate progress. Used only while the engine reports `busy`; no percentages are implied.
+export component LoadingIndicator inherits VerticalLayout {
+    in property <string> label: "Working…";
+    spacing: Theme.space-xs;
+    accessible-role: text;
+    accessible-label: root.label;
+
+    Text {
+        text: root.label;
+        color: Theme.on-surface-variant;
+        font-size: Theme.text-caption;
+    }
+    track := Rectangle {
+        height: 4px;
+        clip: true;
+        border-radius: 2px;
+        background: Theme.surface-high;
+        Rectangle {
+            width: track.width * 0.3;
+            height: parent.height;
+            border-radius: 2px;
+            background: Theme.primary;
+            x: -self.width + (track.width + self.width) * Math.mod(animation-tick() / 1.4s, 1.0);
+        }
+    }
+}
