@@ -4,7 +4,7 @@ import { ShareScreen } from "screens/share-screen.slint";
 import { SettingsScreen } from "screens/settings-screen.slint";
 
 export component MainWindow inherits Window {
-    title: "Inter Profile Sharing";
+    title: "ProfileBridge";
     preferred-width: 412px;
     preferred-height: 820px;
     background: Theme.background;
@@ -71,7 +71,7 @@ export component MainWindow inherits Window {
                 width: min(root.width - root.safe-area-insets.left - root.safe-area-insets.right, Theme.content-max-width);
 
                 AppBar {
-                    title: root.active-tab == 0 ? "Inter Profile Sharing" : "Settings";
+                    title: root.active-tab == 0 ? "ProfileBridge" : "Settings";
                     subtitle: root.active-tab == 0
                         ? (root.encryption-enabled ? "Authenticated encryption is on" : "Encryption is off")
                         : "";
