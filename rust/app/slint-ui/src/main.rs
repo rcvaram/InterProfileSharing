@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(DesktopPlatformCallbacks::default()),
         KdfParams::default(),
     )
-    .map_err(|e| std::io::Error::other(e))?;
+    .map_err(std::io::Error::other)?;
 
     let window = MainWindow::new()?;
     bind_window(&window, engine);
