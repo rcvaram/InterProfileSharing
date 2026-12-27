@@ -1,10 +1,10 @@
-# Inter Profile Sharing — Privacy Policy
+# ProfileBridge — Privacy Policy
 
 Last Updated: 27 December 2026
 
 ## Overview
 
-**Inter Profile Sharing (Rust + Slint Edition, `digital.ventral.ips.rust`)** is a free, open-source (`GPL-3.0-or-later`) application engineered for local, offline data sharing between user profiles on the same Android / GrapheneOS device.
+**ProfileBridge (Rust + Slint Edition, `digital.ventral.ips.rust`)** is a free, open-source (`GPL-3.0-or-later`) application engineered for local, offline data sharing between user profiles on the same Android / GrapheneOS device.
 
 ## Information Collection
 
