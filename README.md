@@ -45,7 +45,7 @@ This repository (`rust-migration`) is a **100% pure-Rust + Slint** implementatio
 │   ├── Cargo.toml                  # Cargo workspace (GPL-3.0-or-later, edition 2021, MSRV 1.82)
 │   ├── rust-toolchain.toml         # Pinned Rust 1.101.0 (rustfmt, clippy, aarch64-linux-android)
 │   ├── crates/
-│   │   ├── ips-protocol/           # Protocol v1, version negotiation, bounded ProfileBridge framing, streaming SHA-256
+│   │   ├── ips-protocol/           # Protocol v1, version negotiation, bounded IPSF framing, streaming SHA-256
 │   │   ├── ips-crypto/             # Argon2id KDF, X25519+PSK mutual auth, ChaCha20-Poly1305 stream & envelopes
 │   │   ├── ips-core/               # ShareRegistry, path-traversal sanitization, 300 MiB grouping, atomic .ips-part-* I/O
 │   │   └── ips-transport/          # GrapheneOsLoopbackTransport, UserMediatedBundleTransport, StandardAndroidTransport
