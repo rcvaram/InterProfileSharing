@@ -1,9 +1,14 @@
-Ein einfaches Tool, mit dem Sie Medien und Text so leicht mit einem anderen Android-Benutzerprofil teilen können wie das weiterleiten an eine andere App.
+ProfileBridge ermöglicht den datenschutzorientierten Austausch von Dateien, Texten, Links und Zwischenablage-Inhalten zwischen getrennten Android-Benutzerprofilen auf demselben Gerät.
 
-Android-Benutzerprofile ermöglichen die Isolierung von Apps, sodass Nutzer sensible Anwendungen von weniger vertrauenswürdigen trennen können. Kein Profil kann auf die Apps, App-Daten oder Dateien eines anderen Profils zugreifen, was allerdings auch bedeutet, dass es für Benutzer verschiedener Profile keine einfache Möglichkeit gibt, Informationen auszutauschen.
+Arbeits-, private und weitere Profile bleiben voneinander isoliert. Wenn Sie Informationen austauschen möchten, überträgt ProfileBridge diese lokal über die Loopback-Schnittstelle des Geräts – ohne Cloud-Speicher, externe Server oder Google Play-Dienste.
 
-Mit dieser App können Sie auswählen, welche Informationen Sie mit anderen Profilen auf demselben Gerät teilen möchten. In den anderen Profilen werden Benachrichtigungen über die geteilten Daten angezeigt, die es ermöglichen, diese aus dem Quellprofil herunterzuladen, weiterzuleiten oder zu kopieren.
+Funktionen:
+- Eine oder mehrere Dateien über das Android-Teilen-Menü senden.
+- Texte, Links und Inhalte der Zwischenablage teilen.
+- Geteilte Inhalte im Zielprofil als Android-Benachrichtigungen empfangen.
+- Übertragungen optional mit passwortbasierter authentifizierter Verschlüsselung schützen.
+- Eine aktive Freigabe von beiden beteiligten Profilen aus beenden.
 
-Die gesamte Kommunikation zwischen den Profilen erfolgt lokal ohne Internetverbindung, ohne Server und ohne Beteiligung von Drittanbietern.
+Für GrapheneOS und Android-Geräte mit mehreren Benutzerprofilen entwickelt. Unter GrapheneOS mit Android 17 oder neuer kann eine einmalige Berechtigungsvergabe per ADB erforderlich sein. Beachten Sie dazu die Installationsanleitung im ProfileBridge-Repository.
 
-Keine Werbung. Kein Tracking. Keine In-App-Käufe. Freie Open-Source-Software.
+Keine Werbung. Kein Tracking. Keine In-App-Käufe. Kostenlose Open-Source-Software.
