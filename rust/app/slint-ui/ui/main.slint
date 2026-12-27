@@ -1,55 +1,596 @@
-import { Button, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     title: "Inter Profile Sharing";
-    preferred-width: 380px;
-    preferred-height: 640px;
+    preferred-width: 412px;
+    preferred-height: 820px;
+    background: #12151c;
 
-    VerticalBox {
-        padding: 20px;
+    // Navigation: 0 = Home, 1 = Settings
+    in-out property <int> active-tab: 0;
+
+    // Readiness & Diagnostics
+    // "ready" | "warning" | "blocked"
+    in-out property <string> readiness-level: "ready";
+    in-out property <string> readiness-title: "GrapheneOS Loopback Ready";
+    in-out property <string> readiness-detail: "127.0.0.1:2411 • Offline cross-profile transport";
+    in-out property <string> adb-grant-command: "";
+    in-out property <string> profile-info-text: "Profile: User 0 • GrapheneOS";
+
+    // Live sharing state
+    in-out property <bool> transport-enabled: true;
+    in-out property <bool> server-running: false;
+    in-out property <string> server-summary: "Not currently sharing";
+    in-out property <bool> remote-server-active: false;
+    in-out property <string> status-banner: "";
+    in-out property <bool> busy: false;
+
+    // Quick text share input
+    in-out property <string> draft-text: "";
+
+    // Settings state
+    in-out property <bool> encryption-enabled: false;
+    in-out property <bool> password-configured: false;
+    in-out property <string> password-input: "";
+    in-out property <bool> hide-clipboard: false;
+    in-out property <string> port-input: "2411";
+
+    // Callbacks into Rust engine
+    callback share-files-clicked();
+    callback share-clipboard-clicked();
+    callback share-text-submitted(string);
+    callback check-remote-clicked();
+    callback stop-local-server-clicked();
+    callback stop-remote-server-clicked();
+    callback copy-adb-command-clicked();
+    callback refresh-status-clicked();
+
+    callback save-password-clicked(string);
+    callback toggle-encryption(bool);
+    callback toggle-hide-clipboard(bool);
+    callback save-port-clicked(string);
+
+    property <bool> is-landscape: root.width > root.height;
+
+    VerticalLayout {
+        padding-top: 40px;
+        padding-bottom: 20px;
+        padding-left: 16px;
+        padding-right: 16px;
         spacing: 12px;
 
-        Text {
-            text: "Inter Profile Sharing";
-            font-size: 24px;
-            horizontal-alignment: center;
-        }
-
-        Text {
-            text: "Rust migration prototype";
-            color: #777777;
-            horizontal-alignment: center;
-        }
-
+        // Top App Bar
         Rectangle {
-            height: 1px;
-            background: #dddddd;
+            height: 56px;
+            border-radius: 14px;
+            background: #1b202b;
+            border-width: 1px;
+            border-color: #2a3242;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: root.active-tab == 0 ? "Inter Profile Sharing" : "Settings";
+                        color: #f2f5fa;
+                        font-size: 19px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.encryption-enabled ? "Encrypted • Argon2id + ChaCha20-Poly1305" : "Unencrypted loopback • Set password in Settings";
+                        color: root.encryption-enabled ? #5be39b : #f0b45b;
+                        font-size: 11px;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+
+                    Button {
+                        text: root.active-tab == 0 ? "Settings" : "Back";
+                        clicked => {
+                            root.active-tab = root.active-tab == 0 ? 1 : 0;
+                        }
+                    }
+                }
+            }
         }
 
-        Text {
-            text: "Transport status: not configured";
-            wrap: word-wrap;
-        }
+        // Scrollable content body
+        ScrollView {
+            vertical-stretch: 1;
 
-        Button {
-            text: "Share a file";
-            enabled: false;
-        }
+            VerticalLayout {
+                spacing: 12px;
+                padding-bottom: 16px;
 
-        Button {
-            text: "Share text";
-            enabled: false;
-        }
+                if root.active-tab == 0 : VerticalLayout {
+                    spacing: 12px;
 
-        Button {
-            text: "Settings";
-            enabled: false;
-        }
+                    // GrapheneOS Transport Readiness Card
+                    Rectangle {
+                        border-radius: 12px;
+                        border-width: 1px;
+                        background: root.readiness-level == "blocked" ? #33181d : (root.readiness-level == "warning" ? #302615 : #152b22);
+                        border-color: root.readiness-level == "blocked" ? #8a3240 : (root.readiness-level == "warning" ? #8a6829 : #266b4c);
 
-        Text {
-            text: "Sharing is disabled until a supported cross-profile transport has been validated.";
-            color: #a05a00;
-            wrap: word-wrap;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text {
+                                    text: root.readiness-title;
+                                    color: #ffffff;
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    wrap: word-wrap;
+                                }
+                                Button {
+                                    text: "Refresh";
+                                    clicked => { root.refresh-status-clicked(); }
+                                }
+                            }
+
+                            Text {
+                                text: root.readiness-detail;
+                                color: #d5dce8;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+
+                            if root.adb-grant-command != "" : VerticalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    border-radius: 8px;
+                                    background: #0e1015;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        Text {
+                                            text: root.adb-grant-command;
+                                            color: #9ecbff;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                                Button {
+                                    text: "Copy ADB Grant Command";
+                                    clicked => { root.copy-adb-command-clicked(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Active Local Sharing Card
+                    if root.server-running : Rectangle {
+                        border-radius: 12px;
+                        background: #17273b;
+                        border-width: 1px;
+                        border-color: #35639c;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Active Outgoing Share (This Profile)";
+                                color: #8ac0ff;
+                                font-size: 13px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: root.server-summary;
+                                color: #f2f5fa;
+                                font-size: 14px;
+                                wrap: word-wrap;
+                            }
+                            Button {
+                                text: "Stop Sharing";
+                                clicked => { root.stop-local-server-clicked(); }
+                            }
+                        }
+                    }
+
+                    // Feedback Banner
+                    if root.status-banner != "" : Rectangle {
+                        border-radius: 10px;
+                        background: #1d2330;
+                        border-width: 1px;
+                        border-color: #323d52;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            Text {
+                                text: root.status-banner;
+                                color: #e5ebf5;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Primary Share Actions (Adaptive Portrait / Landscape)
+                    if !root.is-landscape : VerticalLayout {
+                        spacing: 12px;
+
+                        Rectangle {
+                            border-radius: 14px;
+                            background: #1b2230;
+                            border-width: 1px;
+                            border-color: #2e3b54;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Share Files";
+                                    color: #f2f5fa;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "Select one or multiple files to serve to other GrapheneOS profiles.";
+                                    color: #a9b4c7;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                                Button {
+                                    text: "Select Files…";
+                                    primary: true;
+                                    enabled: root.transport-enabled && !root.busy;
+                                    clicked => { root.share-files-clicked(); }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            border-radius: 14px;
+                            background: #1b2230;
+                            border-width: 1px;
+                            border-color: #2e3b54;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Share Clipboard";
+                                    color: #f2f5fa;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "Share current clipboard text, links, or copied media with other profiles.";
+                                    color: #a9b4c7;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                                Button {
+                                    text: "Share Current Clipboard";
+                                    primary: true;
+                                    enabled: root.transport-enabled && !root.busy;
+                                    clicked => { root.share-clipboard-clicked(); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.is-landscape : HorizontalLayout {
+                        spacing: 12px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 14px;
+                            background: #1b2230;
+                            border-width: 1px;
+                            border-color: #2e3b54;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Share Files";
+                                    color: #f2f5fa;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "Select files to serve to other profiles.";
+                                    color: #a9b4c7;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                                Button {
+                                    text: "Select Files…";
+                                    primary: true;
+                                    enabled: root.transport-enabled && !root.busy;
+                                    clicked => { root.share-files-clicked(); }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 14px;
+                            background: #1b2230;
+                            border-width: 1px;
+                            border-color: #2e3b54;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Share Clipboard";
+                                    color: #f2f5fa;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "Share current clipboard contents.";
+                                    color: #a9b4c7;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                                Button {
+                                    text: "Share Clipboard";
+                                    primary: true;
+                                    enabled: root.transport-enabled && !root.busy;
+                                    clicked => { root.share-clipboard-clicked(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Direct Text / URL Share Card
+                    Rectangle {
+                        border-radius: 14px;
+                        background: #1b202b;
+                        border-width: 1px;
+                        border-color: #2a3242;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: "Share Text or Link Directly";
+                                color: #f2f5fa;
+                                font-size: 15px;
+                                font-weight: 700;
+                            }
+                            LineEdit {
+                                placeholder-text: "Enter or paste text / URL to share…";
+                                text <=> root.draft-text;
+                                enabled: root.transport-enabled && !root.busy;
+                            }
+                            Button {
+                                text: "Share Text";
+                                enabled: root.transport-enabled && !root.busy && root.draft-text != "";
+                                clicked => {
+                                    root.share-text-submitted(root.draft-text);
+                                }
+                            }
+                        }
+                    }
+
+                    // Receiving / Remote Control Card
+                    Rectangle {
+                        border-radius: 14px;
+                        background: #1b202b;
+                        border-width: 1px;
+                        border-color: #2a3242;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: "Receive from Other Profiles";
+                                color: #f2f5fa;
+                                font-size: 15px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "Incoming items appear as notifications so you can save files to Downloads or copy text. Tap below to poll immediately.";
+                                color: #a9b4c7;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button {
+                                    horizontal-stretch: 1;
+                                    text: "Check for Shared Items";
+                                    enabled: root.transport-enabled && !root.busy;
+                                    clicked => { root.check-remote-clicked(); }
+                                }
+                                if root.remote-server-active : Button {
+                                    text: "Stop Remote";
+                                    enabled: !root.busy;
+                                    clicked => { root.stop-remote-server-clicked(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // SETTINGS TAB
+                if root.active-tab == 1 : VerticalLayout {
+                    spacing: 14px;
+
+                    // Security Category
+                    Rectangle {
+                        border-radius: 14px;
+                        background: #1b202b;
+                        border-width: 1px;
+                        border-color: #2a3242;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+
+                            Text {
+                                text: "Security (Argon2id + X25519-PSK + ChaCha20-Poly1305)";
+                                color: #8ac0ff;
+                                font-size: 14px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: root.password-configured
+                                    ? "Status: A Sharing Password key is configured in Android Keystore."
+                                    : "Status: No Sharing Password set yet. Set the exact same password (min 8 chars) in each profile.";
+                                color: root.password-configured ? #5be39b : #f0b45b;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
+                            CheckBox {
+                                text: "Enable Authenticated Encryption";
+                                checked: root.encryption-enabled;
+                                enabled: root.password-configured && !root.busy;
+                                toggled => {
+                                    root.toggle-encryption(self.checked);
+                                }
+                            }
+
+                            LineEdit {
+                                placeholder-text: "New Sharing Password (minimum 8 characters)";
+                                input-type: password;
+                                text <=> root.password-input;
+                                enabled: !root.busy;
+                            }
+
+                            Button {
+                                text: root.busy ? "Deriving Argon2id Key…" : "Set / Update Sharing Password";
+                                primary: true;
+                                enabled: !root.busy && root.password-input != "";
+                                clicked => {
+                                    root.save-password-clicked(root.password-input);
+                                }
+                            }
+                        }
+                    }
+
+                    // Privacy Category
+                    Rectangle {
+                        border-radius: 14px;
+                        background: #1b202b;
+                        border-width: 1px;
+                        border-color: #2a3242;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Privacy";
+                                color: #8ac0ff;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+
+                            CheckBox {
+                                text: "Hide shared text / clipboard contents in notifications";
+                                checked: root.hide-clipboard;
+                                toggled => {
+                                    root.toggle-hide-clipboard(self.checked);
+                                }
+                            }
+
+                            Text {
+                                text: "Prevents shared text snippets from appearing on lockscreen or notification logs.";
+                                color: #a9b4c7;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Transport / Server Category
+                    Rectangle {
+                        border-radius: 14px;
+                        background: #1b202b;
+                        border-width: 1px;
+                        border-color: #2a3242;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+
+                            Text {
+                                text: "GrapheneOS Loopback Server";
+                                color: #8ac0ff;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+
+                            Text {
+                                text: "TCP Port on 127.0.0.1 (1024–65535, must match across profiles; default 2411):";
+                                color: #d5dce8;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text <=> root.port-input;
+                                    enabled: !root.busy;
+                                }
+                                Button {
+                                    text: "Save Port";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.save-port-clicked(root.port-input);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Profile & Diagnostic Summary
+                    Rectangle {
+                        border-radius: 14px;
+                        background: #151922;
+                        border-width: 1px;
+                        border-color: #262e3d;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 6px;
+                            Text {
+                                text: "Environment Diagnostics";
+                                color: #a9b4c7;
+                                font-size: 12px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: root.profile-info-text;
+                                color: #d5dce8;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if root.status-banner != "" : Rectangle {
+                        border-radius: 10px;
+                        background: #1d2330;
+                        VerticalLayout {
+                            padding: 12px;
+                            Text {
+                                text: root.status-banner;
+                                color: #e5ebf5;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
