@@ -10,7 +10,7 @@
         <mxCell id="JUpzhXquRzBGqnSf8rJb-2" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeWidth=5;" vertex="1" parent="1">
           <mxGeometry x="122" y="60" width="780" height="380" as="geometry" />
         </mxCell>
-        <mxCell id="JUpzhXquRzBGqnSf8rJb-10" value="Inter&lt;div&gt;Profile&lt;/div&gt;&lt;div&gt;Sharing&lt;/div&gt;" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#FFFFFF;fontSize=27;" vertex="1" parent="1">
+        <mxCell id="JUpzhXquRzBGqnSf8rJb-10" value="ProfileBridge" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#FFFFFF;fontSize=27;" vertex="1" parent="1">
           <mxGeometry x="442" y="135" width="140" height="90" as="geometry" />
         </mxCell>
         <mxCell id="JUpzhXquRzBGqnSf8rJb-73" value="" style="html=1;verticalLabelPosition=bottom;align=center;labelBackgroundColor=#ffffff;verticalAlign=top;strokeWidth=3;strokeColor=#FFFFFF;shadow=0;dashed=0;shape=mxgraph.ios7.icons.user;fillColor=none;perimeterSpacing=1;container=0;" vertex="1" parent="1">

@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Historical Snapshot (Resolved):** This static audit was recorded at commit `8b251da` prior to the **Path A Pure-Rust Migration**. All **27/27** Kotlin files (`9` in `android-rust/`, `12` in `app/`, and `6` in `tools/transport-probe/`) as well as all Gradle scripts have since been completely replaced by pure-Rust JNI modules (`rust/app/slint-ui/src/android_*.rs`) and removed from `rust-migration` (`0` `.kt`, `.java`, `.kts`, or `.jar` files remain in the repository).
 
-- **Repository:** `rcvaram/InterProfileSharing`
+- **Repository:** `rcvaram/ProfileBridge` (formerly `rcvaram/InterProfileSharing`)
 - **Audited branch:** `rust-migration`
 - **Audited commit:** `8b251da950de12b3cc1dff5e8351df0b43cd9c2b`
 - **Audit date:** 2026-12-27

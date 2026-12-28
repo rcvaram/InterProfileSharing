@@ -6,7 +6,7 @@ use slint::ComponentHandle;
 use std::sync::Arc;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let storage_dir = std::env::temp_dir().join("ips-rust-desktop-preview");
+    let storage_dir = std::env::temp_dir().join("profilebridge-desktop-preview");
     let engine = AppEngine::new(
         storage_dir,
         Arc::new(DesktopPlatformCallbacks::default()),

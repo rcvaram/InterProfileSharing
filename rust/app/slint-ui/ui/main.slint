@@ -58,6 +58,10 @@ export component MainWindow inherits Window {
     property <bool> is-landscape: root.width > root.height;
 
     VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         // Respect system bars and the on-screen keyboard; keep sensible minimums on backends
         // that report no insets (desktop).
         padding-top: max(root.safe-area-insets.top, 24px);
@@ -68,7 +72,10 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             alignment: center;
             VerticalLayout {
-                width: min(root.width - root.safe-area-insets.left - root.safe-area-insets.right, Theme.content-max-width);
+                width: min(
+                    root.width - root.safe-area-insets.left - root.safe-area-insets.right,
+                    root.is-landscape ? 920px : Theme.content-max-width
+                );
 
                 AppBar {
                     title: root.active-tab == 0 ? "ProfileBridge" : "Settings";

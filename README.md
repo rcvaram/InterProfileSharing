@@ -15,7 +15,7 @@ This repository is a **100% pure-Rust + Slint** implementation of [VentralDigita
 
 ## Features
 
-- **Share Single & Multiple Files**: Share any file type (`0`-byte empty files, photos, archives, PDFs, Contacts `.vcf` streams, multi-megabyte binaries) from GrapheneOS Files, Gallery, Contacts, or any app via Android's **System Share Sheet** (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`).
+- **Share Single & Multiple Files**: Select one or multiple files directly in-app via Android's **Document Picker** (`ACTION_OPEN_DOCUMENT`, powered by a pure-Rust runtime-synthesized `InMemoryDexClassLoader` `Fragment` with zero `.dex` files in the APK) or share any file type (`0`-byte empty files, photos, archives, PDFs, Contacts `.vcf` streams, multi-megabyte binaries) from GrapheneOS Files, Gallery, Contacts, or any app via Android's **System Share Sheet** (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`).
 - **Share Text & URLs**: Send text or links directly from the Slint UI or from any browser/app's Share menu.
 - **Share Clipboard**: One-tap sharing of current clipboard text, URLs, or copied `content://` media URIs, plus an optional **Hide clipboard/text in notifications** privacy mode.
 - **Smart Incoming Notifications**:
@@ -102,19 +102,19 @@ cargo build --release --locked -p ips-slint-ui --bin ips-slint-ui
 From the repository root:
 
 ```bash
-# Debug APK -> android-rust/dist/ips-rust-debug.apk
+# Debug APK -> android-rust/dist/profilebridge-debug.apk
 ./android-rust/build-android.sh Debug
 
-# Reproducible Unsigned Release APK -> android-rust/dist/ips-rust-release-unsigned.apk
+# Reproducible Unsigned Release APK -> android-rust/dist/profilebridge-release-unsigned.apk
 ./android-rust/build-android.sh Release
 ```
 
-To build a **v2/v3-signed Release APK** (`android-rust/dist/ips-rust-release.apk`) without ever committing secrets to Git:
+To build a **v2/v3-signed Release APK** (`android-rust/dist/profilebridge-release.apk`) without ever committing secrets to Git:
 
 ```bash
 IPS_KEYSTORE_PATH=/path/to/release.jks \
 IPS_KEYSTORE_PASSWORD="..." \
-IPS_KEY_ALIAS="ips-release" \
+IPS_KEY_ALIAS="profilebridge-release" \
 IPS_KEY_PASSWORD="..." \
 ./android-rust/build-android.sh Release
 ```
@@ -125,8 +125,8 @@ IPS_KEY_PASSWORD="..." \
 
 1. **Install into each participating GrapheneOS user profile** (for example Owner `0` and Secondary Profile `10`):
    ```bash
-   adb install --user 0 android-rust/dist/ips-rust-debug.apk
-   adb install --user 10 android-rust/dist/ips-rust-debug.apk
+   adb install --user 0 android-rust/dist/profilebridge-debug.apk
+   adb install --user 10 android-rust/dist/profilebridge-debug.apk
    ```
    *(Or install once in Owner and enable via GrapheneOS **Settings -> System -> Users -> \<Profile\> -> Install available apps**.)*
 
@@ -147,9 +147,9 @@ IPS_KEY_PASSWORD="..." \
 
 Because the APK contains **zero Java/Kotlin classes and zero `.dex` bytecode**, it runs directly on Android's framework-provided `android.app.NativeActivity` (plus the declarative `.ShareReceiverActivity` `<activity-alias>`):
 
-1. **Sharing Files**: Select one or multiple files in GrapheneOS **Files**, **Gallery**, or **Contacts** and tap **Share -> ProfileBridge** (or tap **Launch Files App to Share…** inside ProfileBridge). Incoming `content://` streams are staged immediately into app-private `noBackupFilesDir/share_staging/` (failing closed if URI access is denied) and wiped automatically when sharing stops.
-2. **Switching Profiles While Sharing**: Because AOSP provides no `NativeService` for `android:hasCode="false"` APKs, the `127.0.0.1` server runs inside the `NativeActivity` process. Keep **ProfileBridge** open in recents (do not swipe it closed) when switching to the receiving profile, and enable **Allow background usage** for profiles transferring large files.
-3. **Receiving Shares**: Switch to the target profile and open **ProfileBridge** (it polls automatically on launch/resume) or tap **Check for Shared Items**.
+1. **Sharing Files**: Tap **Select files** inside **ProfileBridge** to choose one or multiple files directly in Android's Document Picker, or select files in GrapheneOS **Files**, **Gallery**, or **Contacts** and tap **Share -> ProfileBridge**. Incoming `content://` streams are staged immediately into app-private `noBackupFilesDir/share_staging/` (failing closed if URI access is denied) and wiped automatically when sharing stops.
+2. **Switching Profiles While Sharing**: Because AOSP provides no `NativeService` for `android:hasCode="false"` APKs, the `127.0.0.1` server runs inside the `NativeActivity` process. Keep **ProfileBridge** open in recents (do not swipe it closed) when switching to the receiving profile. Incoming files up to `300 MiB` are automatically pre-verified (SHA-256) into the receiving profile's private `noBackupFilesDir/received_staging/` cache during polling so tapping **Add to Downloads** succeeds immediately even after Android 17 freezes backgrounded profiles.
+3. **Receiving Shares**: Switch to the target profile and open **ProfileBridge** (it polls automatically on launch/resume) or tap **Check for shared items**.
 
 ---
 
@@ -168,8 +168,9 @@ Because the APK contains **zero Java/Kotlin classes and zero `.dex` bytecode**, 
 ## Documentation Index
 
 - [`BRANDING.md`](./BRANDING.md) — ProfileBridge product identity, icon and naming conventions
-
+- [`docs/BRANCH_PROTECTION.md`](./docs/BRANCH_PROTECTION.md) — Main-branch protection & automated SemVer release guide
 - [`rust/README.md`](./rust/README.md) — Rust workspace & crate developer guide
+- [`rust/docs/ui-redesign.md`](./rust/docs/ui-redesign.md) — Android-first Material 3 Slint UI audit, UX spec & design system
 - [`rust/docs/implementation-plan.md`](./rust/docs/implementation-plan.md) — GrapheneOS-first Release 1 roadmap & milestone status
 - [`rust/docs/grapheneos-transport-results.md`](./rust/docs/grapheneos-transport-results.md) — Empirical Android 17 / Pixel 10 Pro cross-profile transport matrix
 - [`rust/docs/security-review.md`](./rust/docs/security-review.md) — Threat model, cryptographic design & M7 hardening audit

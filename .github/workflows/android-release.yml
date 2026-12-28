@@ -140,9 +140,13 @@ jobs:
           : "${IPS_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
           : "${IPS_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
           : "${IPS_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/30.0.16248370"
+          export ANDROID_NDK="$ANDROID_NDK_ROOT"
+          export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
           chmod +x android-rust/build-android.sh
           ./android-rust/build-android.sh Release
-          test -s android-rust/dist/ips-rust-release.apk
+          test -s android-rust/dist/profilebridge-release.apk
+          cp android-rust/dist/profilebridge-release.apk "android-rust/dist/ProfileBridge-v${VERSION_NAME}-arm64.apk"
 
       - name: Verify release APK
         env:
@@ -150,7 +154,7 @@ jobs:
           EXPECTED_VERSION_NAME: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          apk="android-rust/dist/ips-rust-release.apk"
+          apk="android-rust/dist/ProfileBridge-v${EXPECTED_VERSION_NAME}-arm64.apk"
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
 
@@ -159,6 +163,7 @@ jobs:
           grep -F "versionCode='$EXPECTED_VERSION_CODE'" <<< "$badging"
           grep -F "versionName='$EXPECTED_VERSION_NAME'" <<< "$badging"
           grep -F "package: name='digital.ventral.ips.rust'" <<< "$badging"
+          grep -F "application-label:'ProfileBridge'" <<< "$badging"
           if unzip -l "$apk" | grep -E '\.dex$'; then
             echo "Unexpected DEX bytecode in pure-Rust APK" >&2
             exit 1
@@ -173,7 +178,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$RELEASE_TAG" \
-            android-rust/dist/ips-rust-release.apk \
+            "android-rust/dist/ProfileBridge-v${RELEASE_VERSION}-arm64.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "ProfileBridge $RELEASE_VERSION" \

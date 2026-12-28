@@ -187,9 +187,21 @@ impl ShareStreamOpener for BridgeShareOpener {
     }
 }
 
+const MAX_PRESTAGE_FILE_BYTES: u64 = 300 * 1024 * 1024;
+const RECEIVED_CACHE_TTL_SECS: u64 = 6 * 60 * 60;
+
+fn humanize_transport_error(raw: &str) -> String {
+    if raw.contains("timed out (client_handshake)") {
+        "Sending profile is paused in the background by Android — briefly open ProfileBridge in the sending profile to wake it, then try again.".into()
+    } else {
+        raw.to_string()
+    }
+}
+
 pub struct AppEngine {
     runtime: tokio::runtime::Runtime,
     state_file: PathBuf,
+    received_cache_dir: PathBuf,
     state: Mutex<PersistedState>,
     master_key: Mutex<Option<Arc<KeyMaterial>>>,
     registry: ShareRegistry,
@@ -213,6 +225,8 @@ impl AppEngine {
         std::fs::create_dir_all(&storage_dir)
             .map_err(|e| format!("failed to create storage_dir: {e}"))?;
         let state_file = storage_dir.join("ips_state_v1.json");
+        let received_cache_dir = storage_dir.join("received_staging");
+        prune_stale_received_cache(&received_cache_dir);
         let mut persisted: PersistedState = std::fs::read(&state_file)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -237,6 +251,7 @@ impl AppEngine {
         Ok(Arc::new(Self {
             runtime,
             state_file,
+            received_cache_dir,
             state: Mutex::new(persisted),
             master_key: Mutex::new(loaded_key),
             registry: ShareRegistry::new(),
@@ -504,8 +519,9 @@ impl AppEngine {
         };
 
         if !self.is_server_running() {
-            // Upstream UX parity: clear stale client notifications when starting local sharing.
+            // Upstream UX parity: clear stale client notifications and transient receive cache when starting local sharing.
             self.callbacks.clear_active_notifications();
+            self.clear_received_cache();
             let transport = self.current_transport();
             let mode = self.current_security_mode()?;
             let opener = Arc::new(BridgeShareOpener {
@@ -593,6 +609,7 @@ impl AppEngine {
         if let Ok(mut pt) = self.poll_tracker.lock() {
             pt.reset();
         }
+        self.clear_received_cache();
         if self.is_server_running() {
             self.stop_local_server();
         }
@@ -612,6 +629,7 @@ impl AppEngine {
         if let Ok(mut pt) = self.poll_tracker.lock() {
             pt.reset();
         }
+        self.clear_received_cache();
         if self.is_server_running() {
             self.stop_local_server();
         }
@@ -644,6 +662,7 @@ impl AppEngine {
         self.persist_state();
         if changed {
             self.callbacks.clear_active_notifications();
+            self.clear_received_cache();
             if let Ok(mut pt) = self.poll_tracker.lock() {
                 pt.reset();
             }
@@ -653,6 +672,71 @@ impl AppEngine {
         }
         self.notify_ui_refresh();
         Ok(parsed as u16)
+    }
+
+    fn clear_received_cache(&self) {
+        if self.received_cache_dir.exists() {
+            let _ = std::fs::remove_dir_all(&self.received_cache_dir);
+        }
+    }
+
+    fn received_cache_paths(&self, share_id: &str) -> Option<(PathBuf, PathBuf, PathBuf)> {
+        if share_id.is_empty() || share_id.len() > 128 {
+            return None;
+        }
+        let hex_id = hex::encode(share_id.as_bytes());
+        Some((
+            self.received_cache_dir.join(format!("{hex_id}.ips-part")),
+            self.received_cache_dir.join(format!("{hex_id}.verified")),
+            self.received_cache_dir.join(format!("{hex_id}.sha256")),
+        ))
+    }
+
+    /// Pre-downloads and SHA-256-verifies incoming file shares into app-private
+    /// `noBackupFilesDir/received_staging/` during `poll_remote_shares` while the sending
+    /// GrapheneOS profile is active and unfrozen, without touching public `Downloads` until
+    /// the user explicitly taps **Add to Downloads** or **Download & Share…**.
+    fn prestage_remote_file(&self, client: &ShareClient, share_id: &str, size_bytes: Option<u64>) {
+        if size_bytes.is_some_and(|sz| sz > MAX_PRESTAGE_FILE_BYTES) {
+            return;
+        }
+        let Some((part_path, verified_path, sha_path)) = self.received_cache_paths(share_id) else {
+            return;
+        };
+        if verified_path.is_file() && sha_path.is_file() {
+            return;
+        }
+        if std::fs::create_dir_all(&self.received_cache_dir).is_err() {
+            return;
+        }
+
+        let res: Result<TransferSummary, String> = self.runtime.block_on(async {
+            let mut file = tokio::fs::File::create(&part_path)
+                .await
+                .map_err(|e| e.to_string())?;
+            let (_name, _mime, summary) = client
+                .fetch_file_to_writer(share_id, &mut file, None, |_, _| {})
+                .await
+                .map_err(|e| e.to_string())?;
+            file.sync_all().await.map_err(|e| e.to_string())?;
+            Ok(summary)
+        });
+
+        match res {
+            Ok(summary) => {
+                if std::fs::write(&sha_path, summary.sha256_hex.as_bytes()).is_ok()
+                    && std::fs::rename(&part_path, &verified_path).is_ok()
+                {
+                    return;
+                }
+                let _ = std::fs::remove_file(&part_path);
+                let _ = std::fs::remove_file(&sha_path);
+                let _ = std::fs::remove_file(&verified_path);
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&part_path);
+            }
+        }
     }
 
     /// Polls the remote profile's server, posts notifications via `PlatformCallbacks`,
@@ -688,9 +772,14 @@ impl AppEngine {
             pt.current_cursor(None)
         };
 
+        let max_bytes = self
+            .state
+            .lock()
+            .map(|s| s.config.max_transfer_bytes)
+            .unwrap_or(ips_protocol::DEFAULT_MAX_TRANSFER_BYTES);
         let transport = self.current_transport();
         let mode = self.current_security_mode()?;
-        let client = ShareClient::new(transport, mode);
+        let client = ShareClient::new(transport, mode).with_max_transfer_bytes(max_bytes);
 
         let mut snapshot = match self.runtime.block_on(client.list_shares(cursor)) {
             Ok(s) => s,
@@ -710,7 +799,10 @@ impl AppEngine {
                     self.callbacks.post_notifications(&plan);
                 }
                 self.notify_ui_refresh();
-                return Err(format!("Check failed: {e}"));
+                return Err(format!(
+                    "Check failed: {}",
+                    humanize_transport_error(&e.to_string())
+                ));
             }
         };
 
@@ -719,11 +811,14 @@ impl AppEngine {
         }
 
         // If the remote server restarted with a fresh `server_instance_id` while we queried with
-        // an older `after` cursor, re-fetch from `None` so no shares are missed!
+        // an older `after` cursor, wipe stale cached files and re-fetch from `None` so no shares are missed!
         let instance_changed = {
             let mut pt = self.poll_tracker.lock().map_err(|_| "poll lock poisoned")?;
             pt.record_shares_response(&snapshot.server_instance_id, &snapshot.items)
         };
+        if instance_changed {
+            self.clear_received_cache();
+        }
         if instance_changed && cursor.is_some() {
             if let Ok(full) = self.runtime.block_on(client.list_shares(None)) {
                 if let Ok(mut pt) = self.poll_tracker.lock() {
@@ -766,6 +861,7 @@ impl AppEngine {
                     }
                 }
                 ShareKind::File => {
+                    self.prestage_remote_file(&client, &item.id, item.size_bytes);
                     plan.push(NotificationPlanItem::SharedFile {
                         share_id: item.id.clone(),
                         display_name: item
@@ -785,16 +881,20 @@ impl AppEngine {
             let total_size_bytes: u64 = items.iter().filter_map(|i| i.size_bytes).sum();
             let files: Vec<GroupFileSpec> = items
                 .into_iter()
-                .map(|i| GroupFileSpec {
-                    display_name: i
-                        .display_name
-                        .clone()
-                        .unwrap_or_else(|| format!("{}.bin", i.id)),
-                    mime_type: i
-                        .mime_type
-                        .unwrap_or_else(|| "application/octet-stream".into()),
-                    size_bytes: i.size_bytes.unwrap_or(0),
-                    share_id: i.id,
+                .map(|i| {
+                    let sz = i.size_bytes.unwrap_or(0);
+                    self.prestage_remote_file(&client, &i.id, i.size_bytes);
+                    GroupFileSpec {
+                        display_name: i
+                            .display_name
+                            .clone()
+                            .unwrap_or_else(|| format!("{}.bin", i.id)),
+                        mime_type: i
+                            .mime_type
+                            .unwrap_or_else(|| "application/octet-stream".into()),
+                        size_bytes: sz,
+                        share_id: i.id,
+                    }
                 })
                 .collect();
             new_count += files.len();
@@ -820,16 +920,19 @@ impl AppEngine {
         let client = ShareClient::new(transport, mode);
         self.runtime
             .block_on(client.stop_remote_server())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| humanize_transport_error(&e.to_string()))?;
         if let Ok(mut r) = self.remote_server_active.lock() {
             *r = false;
         }
+        self.clear_received_cache();
         self.notify_ui_refresh();
         Ok(())
     }
 
-    /// Streams a remote file share directly into a detached write file descriptor (such as an
-    /// Android `MediaStore.Downloads` pending entry), flushing and verifying SHA-256 before returning.
+    /// Writes a remote file share into a detached write file descriptor (such as an Android
+    /// `MediaStore.Downloads` pending entry), serving from the SHA-256-verified app-private
+    /// `received_staging` cache when available (immune to Android 17 background profile freezing)
+    /// or streaming live with full SHA-256 verification before returning.
     #[cfg(unix)]
     pub fn download_share_to_detached_fd(
         &self,
@@ -840,9 +943,32 @@ impl AppEngine {
         if raw_write_fd < 0 {
             return Err("invalid destination file descriptor".into());
         }
-        // SAFETY: `raw_write_fd` is detached via `ParcelFileDescriptor.detachFd()` on the Kotlin side.
+        // SAFETY: `raw_write_fd` is detached via `ParcelFileDescriptor.detachFd()` on the JNI side.
         let owned = unsafe { OwnedFd::from_raw_fd(raw_write_fd) };
-        let std_file = std::fs::File::from(owned);
+        let mut std_file = std::fs::File::from(owned);
+
+        if let Some((_part_path, verified_path, sha_path)) = self.received_cache_paths(share_id) {
+            if verified_path.is_file() {
+                if let (Ok(mut cached_reader), Ok(sha_hex)) = (
+                    std::fs::File::open(&verified_path),
+                    std::fs::read_to_string(&sha_path),
+                ) {
+                    let sha_trimmed = sha_hex.trim().to_string();
+                    if sha_trimmed.len() == 64 {
+                        let copied = std::io::copy(&mut cached_reader, &mut std_file)
+                            .map_err(|e| format!("failed writing verified file: {e}"))?;
+                        std_file
+                            .sync_all()
+                            .map_err(|e| format!("fsync failed: {e}"))?;
+                        return Ok(TransferSummary {
+                            bytes_transferred: copied,
+                            sha256_hex: sha_trimmed,
+                        });
+                    }
+                }
+            }
+        }
+
         let max_bytes = self
             .state
             .lock()
@@ -858,7 +984,7 @@ impl AppEngine {
             let (_name, _mime, summary) = client
                 .fetch_file_to_writer(share_id, &mut async_file, None, |_, _| {})
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| humanize_transport_error(&e.to_string()))?;
             async_file
                 .sync_all()
                 .await
@@ -876,6 +1002,29 @@ impl AppEngine {
         if remote_active && !self.callbacks.has_active_notifications() {
             self.callbacks
                 .post_notifications(&[NotificationPlanItem::RemoteShutdownPrompt]);
+        }
+    }
+}
+
+fn prune_stale_received_cache(cache_dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(cache_dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_part = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e == "ips-part");
+        let is_expired = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .is_some_and(|age| age.as_secs() > RECEIVED_CACHE_TTL_SECS);
+        if is_part || is_expired {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -1079,5 +1228,58 @@ mod tests {
                 .load(std::sync::atomic::Ordering::SeqCst)
                 >= 1
         );
+    }
+
+    #[test]
+    fn download_succeeds_from_verified_cache_even_after_sender_freezes_or_stops() {
+        let dir_a = tempfile::tempdir().unwrap();
+        let dir_b = tempfile::tempdir().unwrap();
+
+        let bridge_a = Arc::new(MockBridge::default());
+        let bridge_b = Arc::new(MockBridge::default());
+
+        let eng_a = AppEngine::new(dir_a.path().to_path_buf(), bridge_a, FAST_KDF).unwrap();
+        let eng_b = AppEngine::new(dir_b.path().to_path_buf(), bridge_b.clone(), FAST_KDF).unwrap();
+
+        let probe_sock = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let free_port = probe_sock.local_addr().unwrap().port();
+        drop(probe_sock);
+
+        eng_a.update_port(&free_port.to_string()).unwrap();
+        eng_b.update_port(&free_port.to_string()).unwrap();
+
+        let payload = b"VERIFIED-PAYLOAD-IMMUNE-TO-ANDROID-17-CGROUP-FREEZER";
+        let src_path = dir_a.path().join("document.pdf");
+        std::fs::write(&src_path, payload).unwrap();
+
+        eng_a
+            .share_platform_uri(
+                format!("file://{}", src_path.display()),
+                "document.pdf".into(),
+                Some("application/pdf".into()),
+                Some(payload.len() as u64),
+            )
+            .unwrap();
+
+        // Profile B polls right after profile switch while Profile A is active.
+        eng_b.poll_remote_shares(true).unwrap();
+        let plans = bridge_b.posted.lock().unwrap().clone();
+        let share_id = match &plans[0] {
+            NotificationPlanItem::SharedFile { share_id, .. } => share_id.clone(),
+            other => panic!("expected SharedFile plan, got {other:?}"),
+        };
+
+        // Simulate Android 17 CachedAppOptimizer freezing / stopping Profile A before the user taps Download.
+        eng_a.stop_local_server();
+        assert!(!eng_a.is_server_running());
+
+        let dest_path = dir_b.path().join("saved_document.pdf");
+        let dest_file = std::fs::File::create(&dest_path).unwrap();
+        let summary = eng_b
+            .download_share_to_detached_fd(&share_id, dest_file.into_raw_fd())
+            .unwrap();
+        assert_eq!(summary.bytes_transferred, payload.len() as u64);
+        assert_eq!(summary.sha256_hex.len(), 64);
+        assert_eq!(std::fs::read(&dest_path).unwrap(), payload);
     }
 }

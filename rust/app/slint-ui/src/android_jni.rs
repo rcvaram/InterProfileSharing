@@ -818,13 +818,72 @@ fn picker_ui_thread_launch(env: &mut JNIEnv<'_>, cls: &JClass<'_>) -> Result<(),
 
 /// Runs on Android's Java main UI thread (via `Activity.runOnUiThread(PickerFragment)`).
 extern "system" fn native_picker_run_on_ui_thread(mut env: JNIEnv<'_>, cls: JClass<'_>) {
-    let res = picker_ui_thread_launch(&mut env, &cls);
-    let res = finalize_jni_result(&mut env, res);
-    if let Err(err) = res {
-        log::error!("Document picker launch failed on UI thread: {err}");
-        if let Some(engine) = GLOBAL_ENGINE.get() {
-            engine.notify_ui_banner(format!("File picker failed: {err}"));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let res = picker_ui_thread_launch(&mut env, &cls);
+        let res = finalize_jni_result(&mut env, res);
+        if let Err(err) = res {
+            log::error!("Document picker launch failed on UI thread: {err}");
+            if let Some(engine) = GLOBAL_ENGINE.get() {
+                engine.notify_ui_banner(format!("File picker failed: {err}"));
+            }
         }
+    }));
+}
+
+/// Removes the transient headless `PickerFragment` from `FragmentManager` once `onActivityResult`
+/// fires so Android never attempts to restore an `InMemoryDexClassLoader` fragment across process death.
+fn detach_picker_fragment(env: &mut JNIEnv<'_>, bridge: &PureRustAndroidCallbacks) {
+    let Some(act_ref) = bridge.focused_activity.lock().ok().and_then(|g| g.clone()) else {
+        return;
+    };
+    let act = act_ref.as_obj();
+    if !is_activity_usable(env, act) {
+        return;
+    }
+    let _ = (|| -> Result<(), jni::errors::Error> {
+        let fm = env
+            .call_method(
+                act,
+                "getFragmentManager",
+                "()Landroid/app/FragmentManager;",
+                &[],
+            )?
+            .l()?;
+        if fm.is_null() {
+            return Ok(());
+        }
+        let tag = env.new_string(PICKER_FRAGMENT_TAG)?;
+        let frag = env
+            .call_method(
+                &fm,
+                "findFragmentByTag",
+                "(Ljava/lang/String;)Landroid/app/Fragment;",
+                &[JValue::Object(&JObject::from(tag))],
+            )?
+            .l()?;
+        if !frag.is_null() {
+            let tx = env
+                .call_method(
+                    &fm,
+                    "beginTransaction",
+                    "()Landroid/app/FragmentTransaction;",
+                    &[],
+                )?
+                .l()?;
+            if !tx.is_null() {
+                let _ = env.call_method(
+                    &tx,
+                    "remove",
+                    "(Landroid/app/Fragment;)Landroid/app/FragmentTransaction;",
+                    &[JValue::Object(&frag)],
+                );
+                let _ = env.call_method(&tx, "commitAllowingStateLoss", "()I", &[]);
+            }
+        }
+        Ok(())
+    })();
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
     }
 }
 
@@ -881,6 +940,17 @@ extern "system" fn native_on_picker_result(
     res_code: jint,
     data: JObject<'_>,
 ) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle_picker_result_inner(&mut env, req_code, res_code, &data);
+    }));
+}
+
+fn handle_picker_result_inner(
+    env: &mut JNIEnv<'_>,
+    req_code: jint,
+    res_code: jint,
+    data: &JObject<'_>,
+) {
     if req_code != PICKER_REQUEST_CODE {
         return;
     }
@@ -890,14 +960,15 @@ extern "system" fn native_on_picker_result(
     ) else {
         return;
     };
+    detach_picker_fragment(env, &bridge);
     if res_code != ACTIVITY_RESULT_OK || data.is_null() {
         engine.notify_ui_banner("File selection cancelled.");
         return;
     }
 
     let uris = {
-        let r = collect_picker_uris(&mut env, &data);
-        finalize_jni_result(&mut env, r)
+        let r = collect_picker_uris(env, data);
+        finalize_jni_result(env, r)
     };
     let uris = match uris {
         Ok(u) if !u.is_empty() => u,
@@ -1541,12 +1612,8 @@ fn execute_single_download_action(
     match dl_res {
         Err(err) => {
             log::error!("Verified single-file download failed for share_id={share_id}: {err}");
-            show_toast(
-                env,
-                activity,
-                &format!("Failed downloading {safe_name}"),
-                true,
-            );
+            let detail = format!("Could not save {safe_name}: {err}");
+            show_toast(env, activity, &detail, true);
             if can_notify {
                 if let Ok(nm) = get_notification_manager(env, activity) {
                     if let Ok(b) = new_notification_builder(
@@ -1558,8 +1625,8 @@ fn execute_single_download_action(
                         } else {
                             "Download failed"
                         },
-                        &format!("Failed to download or verify {safe_name}"),
-                        false,
+                        &detail,
+                        true,
                         false,
                         true,
                     ) {

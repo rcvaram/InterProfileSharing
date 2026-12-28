@@ -7,8 +7,8 @@ export component AppButton inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
 
-    min-height: Theme.touch-target;
-    min-width: Theme.touch-target;
+    min-height: max(Theme.touch-target, btn-layout.min-height);
+    min-width: max(Theme.touch-target, btn-layout.min-width);
     border-radius: Theme.radius-md;
     background: !root.enabled ? Theme.surface-high
         : root.kind == "primary" ? (ta.pressed ? Theme.primary.darker(0.2) : Theme.primary)
@@ -33,7 +33,7 @@ export component AppButton inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    btn-layout := HorizontalLayout {
         padding-left: Theme.space-md;
         padding-right: Theme.space-md;
         padding-top: Theme.space-sm;

@@ -3,14 +3,27 @@ set -euo pipefail
 
 # Pure-Rust Android APK builder (`android:hasCode="false"`, zero Kotlin/Java, zero `.dex` bytecode).
 # Cross-compiles `libips_slint_ui.so` with 16 KB ELF page alignment (NDK r30) and packages
-# `digital.ventral.ips.rust` directly with Android SDK `aapt2`, `zipalign -P 16`, and `apksigner`.
+# ProfileBridge (`digital.ventral.ips.rust`) directly with Android SDK `aapt2`, `zipalign -P 16`, and `apksigner`.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 
-NDK_VERSION="${NDK_VERSION:-30.0.16248370}"
-export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$NDK_VERSION}"
+# On GitHub Actions `ubuntu-latest`, `ANDROID_NDK_ROOT` / `ANDROID_NDK` / `ANDROID_NDK_HOME` are
+# pre-exported pointing to an older NDK (e.g. r27) whose static libc++ ABI does not match Slint's
+# prebuilt Skia archive. Always honor `NDK_VERSION` (or an installed NDK r30) over stale env vars.
+if [ -n "${NDK_VERSION:-}" ]; then
+    export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION"
+else
+    NDK_VERSION="30.0.16248370"
+    if [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+        export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION"
+    else
+        export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$NDK_VERSION}"
+    fi
+fi
+export ANDROID_NDK="$ANDROID_NDK_ROOT"
+export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
 
 if [ -z "${BUILD_TOOLS_VERSION:-}" ]; then
     for candidate in 37.0.0 36.0.0 35.0.0 34.0.0; do
@@ -51,7 +64,7 @@ export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android34-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 
-echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked) ==="
+echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked, NDK=$ANDROID_NDK_ROOT) ==="
 (
     cd "$REPO_ROOT/rust"
     cargo build --release --locked -p ips-slint-ui --lib --target aarch64-linux-android
@@ -160,7 +173,7 @@ if [ "$BUILD_TYPE" = "Debug" ]; then
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
     fi
-    OUT_APK="$DIST_DIR/ips-rust-debug.apk"
+    OUT_APK="$DIST_DIR/profilebridge-debug.apk"
     cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
     "$APKSIGNER" sign \
         --ks "$DEBUG_KS" \
@@ -174,7 +187,7 @@ if [ "$BUILD_TYPE" = "Debug" ]; then
     "$APKSIGNER" verify "$OUT_APK"
 else
     if [ -n "${IPS_KEYSTORE_PATH:-}" ] && [ -f "${IPS_KEYSTORE_PATH}" ]; then
-        OUT_APK="$DIST_DIR/ips-rust-release.apk"
+        OUT_APK="$DIST_DIR/profilebridge-release.apk"
         cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
         "$APKSIGNER" sign \
             --ks "$IPS_KEYSTORE_PATH" \
@@ -187,7 +200,7 @@ else
             "$OUT_APK"
         "$APKSIGNER" verify "$OUT_APK"
     else
-        OUT_APK="$DIST_DIR/ips-rust-release-unsigned.apk"
+        OUT_APK="$DIST_DIR/profilebridge-release-unsigned.apk"
         cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
     fi
 fi

@@ -483,7 +483,7 @@ pub fn post_local_server_notification(
         env,
         ctx,
         ICON_SHARE,
-        "Inter Profile Sharing",
+        "ProfileBridge",
         summary,
         true,
         true,
@@ -594,12 +594,12 @@ fn post_interruption_warning(
     ctx: &JObject<'_>,
     nm: &JObject<'_>,
 ) -> Result<(), String> {
-    let msg = "Sharing was interrupted. Keep IPS open or allow background usage for the sending GrapheneOS profile.";
+    let msg = "Sharing was interrupted. Keep ProfileBridge open or allow background usage for the sending GrapheneOS profile.";
     let builder = new_notification_builder(
         env,
         ctx,
         ICON_ERROR,
-        "Inter Profile Sharing",
+        "ProfileBridge",
         msg,
         true,
         false,
@@ -617,7 +617,7 @@ fn post_remote_shutdown_prompt(
         env,
         ctx,
         ICON_SHARE,
-        "Inter Profile Sharing",
+        "ProfileBridge",
         "Sharing is still active in another profile",
         false,
         false,

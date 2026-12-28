@@ -8,7 +8,8 @@ export component SwitchRow inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled(bool);
 
-    min-height: Theme.touch-target;
+    min-height: max(Theme.touch-target, content-layout.min-height);
+    preferred-height: max(Theme.touch-target, content-layout.preferred-height);
     accessible-role: switch;
     accessible-label: root.title;
     accessible-checked: root.checked;
@@ -27,7 +28,9 @@ export component SwitchRow inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    content-layout := HorizontalLayout {
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
         spacing: Theme.space-md;
         VerticalLayout {
             horizontal-stretch: 1;
