@@ -62,10 +62,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          # First public release starts from the version currently declared by the app.
+          # Initial public release of ProfileBridge starts at v1.0.0 (versionCode 1000000).
           current="$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)"
           if [[ -z "$current" ]]; then
-            version="1.1.0"
+            version="1.0.0"
           else
             if [[ ! "$current" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
               echo "Latest version tag is not strict SemVer: $current" >&2
@@ -122,7 +122,7 @@ jobs:
             exit 1
           fi
           install -d -m 700 "$RUNNER_TEMP/android-signing"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-signing/release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/android-signing/release.jks"
           chmod 600 "$RUNNER_TEMP/android-signing/release.jks"
           test -s "$RUNNER_TEMP/android-signing/release.jks"
 
@@ -135,6 +135,7 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           NDK_VERSION: 30.0.16248370
+          BUILD_TOOLS_VERSION: 35.0.0
         run: |
           set -euo pipefail
           : "${IPS_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
@@ -146,7 +147,12 @@ jobs:
           chmod +x android-rust/build-android.sh
           ./android-rust/build-android.sh Release
           test -s android-rust/dist/profilebridge-release.apk
-          cp android-rust/dist/profilebridge-release.apk "android-rust/dist/ProfileBridge-v${VERSION_NAME}-arm64.apk"
+          apk_asset="ProfileBridge-v${VERSION_NAME}-arm64.apk"
+          cp android-rust/dist/profilebridge-release.apk "android-rust/dist/${apk_asset}"
+          (
+            cd android-rust/dist
+            sha256sum "${apk_asset}" > "${apk_asset}.sha256"
+          )
 
       - name: Verify release APK
         env:
@@ -155,6 +161,11 @@ jobs:
         run: |
           set -euo pipefail
           apk="android-rust/dist/ProfileBridge-v${EXPECTED_VERSION_NAME}-arm64.apk"
+          test -s "${apk}.sha256"
+          (
+            cd android-rust/dist
+            sha256sum --check "ProfileBridge-v${EXPECTED_VERSION_NAME}-arm64.apk.sha256"
+          )
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
 
@@ -179,6 +190,7 @@ jobs:
           set -euo pipefail
           gh release create "$RELEASE_TAG" \
             "android-rust/dist/ProfileBridge-v${RELEASE_VERSION}-arm64.apk" \
+            "android-rust/dist/ProfileBridge-v${RELEASE_VERSION}-arm64.apk.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "ProfileBridge $RELEASE_VERSION" \

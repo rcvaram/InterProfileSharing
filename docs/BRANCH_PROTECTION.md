@@ -26,4 +26,4 @@ Configure this rule in **GitHub → Settings → Rules → Rulesets** (or **Bran
 
 After a pull request is merged into `main`, `.github/workflows/android-release.yml` calculates the next patch version from the latest strict SemVer tag (`vMAJOR.MINOR.PATCH`), builds and verifies the signed ARM64 APK, and creates a GitHub Release. The workflow does not push a version-bump commit back to `main`.
 
-The first release is configured to start at `1.1.0` because no GitHub release tags existed when this workflow was introduced. Review that starting point before the first production release.
+The initial public release starts at `1.0.0` (`v1.0.0`, `versionCode = 1000000`), and subsequent merges into `main` automatically publish `v1.0.1`, `v1.0.2`, and so on.
