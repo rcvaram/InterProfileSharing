@@ -1,0 +1,192 @@
+import { Theme } from "../theme.slint";
+import { AppButton } from "app-button.slint";
+import { AppIcon } from "icons.slint";
+
+// Signature component: visualizes isolated Source Profile <-> Controlled Loopback Conduit <-> Peer Profile.
+export component BridgeConduitBar inherits Rectangle {
+    in property <string> source-profile-label: "User 0";
+    in property <string> port-label: "2411";
+    in property <string> readiness-level: "ready";
+    in property <string> readiness-title: "";
+    in property <string> readiness-detail: "";
+    in property <bool> encryption-enabled: false;
+    in property <bool> server-running: false;
+    in property <bool> remote-server-active: false;
+    callback open-diagnostics();
+
+    property <bool> is-blocked: root.readiness-level == "blocked";
+    property <bool> peer-engaged: root.server-running || root.remote-server-active;
+    property <color> conduit-accent: root.is-blocked ? Theme.error
+        : (root.readiness-level == "warning" ? Theme.warning
+        : (root.encryption-enabled ? Theme.success : Theme.primary));
+
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: root.is-blocked ? Theme.error.transparentize(0.45) : Theme.outline;
+    min-height: card-layout.min-height;
+
+    accessible-role: text;
+    accessible-label: "Source: this profile (" + root.source-profile-label + "). "
+        + root.readiness-title + ". " + root.readiness-detail;
+
+    card-layout := VerticalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-md-sm;
+
+        // Top Conduit Diagram: [Source Profile Node] <--- Arch ---> [Peer Profile Node]
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            alignment: space-between;
+
+            // Left Node: Source (This Profile)
+            VerticalLayout {
+                width: 88px;
+                spacing: 3px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 12px;
+                            height: 12px;
+                            border-radius: 6px;
+                            background: Theme.primary;
+                        }
+                    }
+                    Text {
+                        text: root.source-profile-label;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.text-caption;
+                        font-weight: 700;
+                        color: Theme.on-surface;
+                        overflow: elide;
+                    }
+                }
+                Text {
+                    text: "This profile";
+                    font-size: Theme.text-caption;
+                    color: Theme.on-surface-variant;
+                }
+            }
+
+            // Center Controlled Bridge Arch
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Path {
+                        width: 124px;
+                        height: 22px;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 124;
+                        viewbox-height: 22;
+                        commands: root.is-blocked
+                            ? "M 6 19 C 16 6 34 4 50 5 M 74 5 C 90 4 108 6 118 19"
+                            : "M 6 19 C 24 2 100 2 118 19";
+                        stroke: root.conduit-accent;
+                        stroke-width: 2.2px;
+                        fill: transparent;
+                    }
+                }
+
+                Text {
+                    text: "127.0.0.1:" + root.port-label;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.text-caption;
+                    font-weight: 600;
+                    color: Theme.on-surface-variant;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // Right Node: Destination / Peer Profile (Pull-confirmed)
+            VerticalLayout {
+                width: 92px;
+                spacing: 3px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    Text {
+                        text: "Other profile";
+                        font-size: Theme.text-caption;
+                        font-weight: 600;
+                        color: root.peer-engaged ? Theme.on-surface : Theme.on-surface-variant;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 12px;
+                            height: 12px;
+                            border-radius: 6px;
+                            background: root.peer-engaged ? root.conduit-accent : transparent;
+                            border-width: 2px;
+                            border-color: root.peer-engaged ? root.conduit-accent : Theme.outline-strong;
+                        }
+                    }
+                }
+                Text {
+                    text: root.server-running ? "Ready to pull"
+                        : (root.remote-server-active ? "Sharing active" : "Pull via app");
+                    font-size: Theme.text-caption;
+                    color: root.peer-engaged ? root.conduit-accent : Theme.on-surface-variant;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+
+        // Hairline separator
+        Rectangle {
+            height: 1px;
+            background: Theme.outline;
+        }
+
+        // Readiness & Security Status Strip
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 2px;
+                AppIcon {
+                    name: root.is-blocked ? "error"
+                        : (root.readiness-level == "warning" ? "warning" : "check");
+                    size: Theme.icon-sm;
+                    tint: root.conduit-accent;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.readiness-title;
+                    color: root.is-blocked ? Theme.error : Theme.on-surface;
+                    font-size: Theme.text-body;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.readiness-detail;
+                    color: Theme.on-surface-variant;
+                    font-size: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.is-blocked: AppButton {
+            text: "Open permission diagnostics";
+            icon: "settings";
+            kind: "tonal";
+            clicked => {
+                root.open-diagnostics();
+            }
+        }
+    }
+}

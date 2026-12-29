@@ -29,7 +29,7 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-slint = "1.9"
+slint = { version = "1.9", features = ["software-renderer-path"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.14"

@@ -1,48 +1,182 @@
 import { Theme } from "../theme.slint";
-import { AppButton } from "app-button.slint";
+import { AppIcon } from "icons.slint";
 
 export component AppBar inherits Rectangle {
     in property <string> title;
-    in property <string> subtitle;
-    in property <string> action-text;
-    callback action();
+    in property <bool> show-back: false;
+    in property <bool> encryption-enabled: false;
+    in property <bool> show-security-chip: true;
+    callback navigate-action();
+    callback security-chip-clicked();
 
     background: Theme.background;
-    min-height: Theme.app-bar-height;
+    min-height: max(Theme.app-bar-height, bar-layout.min-height);
 
-    HorizontalLayout {
-        padding-left: Theme.space-md;
+    bar-layout := HorizontalLayout {
+        padding-left: root.show-back ? Theme.space-sm : Theme.space-md;
         padding-right: Theme.space-sm;
-        padding-top: Theme.space-sm;
-        padding-bottom: Theme.space-sm;
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
         spacing: Theme.space-sm;
 
+        if root.show-back: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.touch-target;
+                height: Theme.touch-target;
+                border-radius: Theme.radius-md;
+                background: back-ta.pressed ? Theme.surface-high : transparent;
+                accessible-role: button;
+                accessible-label: "Back to Bridge";
+                accessible-action-default => {
+                    root.navigate-action();
+                }
+                back-ta := TouchArea {
+                    clicked => {
+                        root.navigate-action();
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        AppIcon {
+                            name: "back";
+                            size: Theme.icon-size;
+                            tint: Theme.on-surface;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.show-back: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 10px;
+                background: Theme.primary-container;
+                border-width: 1px;
+                border-color: Theme.outline;
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        AppIcon {
+                            name: "bridge";
+                            size: Theme.icon-md;
+                            tint: Theme.primary;
+                        }
+                    }
+                }
+            }
+        }
+
         VerticalLayout {
-            horizontal-stretch: 1;
+            horizontal-stretch: 0;
             alignment: center;
             Text {
                 text: root.title;
                 color: Theme.on-surface;
                 font-size: Theme.text-title;
                 font-weight: 700;
-                wrap: word-wrap;
+                overflow: elide;
                 accessible-role: text;
-            }
-            if root.subtitle != "": Text {
-                text: root.subtitle;
-                color: Theme.on-surface-variant;
-                font-size: Theme.text-secondary;
-                wrap: word-wrap;
             }
         }
 
-        VerticalLayout {
+        Rectangle {
+            horizontal-stretch: 1;
+            background: transparent;
+        }
+
+        if root.show-security-chip && !root.show-back: VerticalLayout {
+            horizontal-stretch: 0;
+            width: chip-pill.width;
             alignment: center;
-            AppButton {
-                text: root.action-text;
-                kind: "text";
-                clicked => {
-                    root.action();
+            Rectangle {
+                min-height: Theme.touch-target;
+                width: chip-pill.width;
+                background: transparent;
+                accessible-role: button;
+                accessible-label: root.encryption-enabled
+                    ? "Authenticated encryption enabled. Tap to open security settings."
+                    : "Encryption is off. Tap to set a sharing password.";
+                accessible-action-default => {
+                    root.security-chip-clicked();
+                }
+                chip-ta := TouchArea {
+                    clicked => {
+                        root.security-chip-clicked();
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    chip-pill := Rectangle {
+                        height: 32px;
+                        width: chip-label.preferred-width + 15px + 6px + 22px;
+                        border-radius: Theme.radius-pill;
+                        background: chip-ta.pressed
+                            ? Theme.surface-high
+                            : (root.encryption-enabled ? Theme.success-container : Theme.warning-container);
+                        border-width: 1px;
+                        border-color: root.encryption-enabled
+                            ? Theme.success.transparentize(0.6)
+                            : Theme.warning.transparentize(0.55);
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 6px;
+                            alignment: center;
+                            VerticalLayout {
+                                alignment: center;
+                                AppIcon {
+                                    name: root.encryption-enabled ? "lock" : "unlock";
+                                    size: 15px;
+                                    tint: root.encryption-enabled ? Theme.success : Theme.warning;
+                                }
+                            }
+                            chip-label := Text {
+                                text: root.encryption-enabled ? "Encrypted" : "Unencrypted";
+                                color: root.encryption-enabled ? Theme.success : Theme.warning;
+                                font-size: Theme.text-caption;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.show-back: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.touch-target;
+                height: Theme.touch-target;
+                border-radius: Theme.radius-md;
+                background: gear-ta.pressed ? Theme.surface-high : transparent;
+                accessible-role: button;
+                accessible-label: "Open Settings";
+                accessible-action-default => {
+                    root.navigate-action();
+                }
+                gear-ta := TouchArea {
+                    clicked => {
+                        root.navigate-action();
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        AppIcon {
+                            name: "settings";
+                            size: 22px;
+                            tint: Theme.on-surface;
+                        }
+                    }
                 }
             }
         }

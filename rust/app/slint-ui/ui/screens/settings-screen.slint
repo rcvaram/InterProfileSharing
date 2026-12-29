@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppButton } from "../components/app-button.slint";
+import { AppIcon } from "../components/icons.slint";
 import { StatusBanner } from "../components/status-banner.slint";
 import { FeedbackBanner } from "../components/feedback-banner.slint";
 import { LoadingIndicator } from "../components/loading-indicator.slint";
@@ -8,19 +9,103 @@ import { SettingsSection } from "../components/settings-section.slint";
 import { SwitchRow } from "../components/switch-row.slint";
 import { AppTextField } from "../components/text-field.slint";
 
-component Body inherits Text {
+component BodyText inherits Text {
     color: Theme.on-surface-variant;
     font-size: Theme.text-secondary;
     wrap: word-wrap;
 }
 
+component DiagRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> state: "neutral"; // "ok" | "warn" | "err" | "neutral"
+    in property <bool> mono: false;
+
+    spacing: Theme.space-sm;
+    alignment: space-between;
+
+    Text {
+        text: root.label;
+        color: Theme.on-surface-variant;
+        font-size: Theme.text-secondary;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        height: 26px;
+        border-radius: Theme.radius-pill;
+        background: root.state == "ok" ? Theme.success-container
+            : (root.state == "err" ? Theme.error-container
+            : (root.state == "warn" ? Theme.warning-container : Theme.surface-high));
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            alignment: center;
+            Text {
+                text: root.value;
+                font-family: root.mono ? Theme.font-mono : "";
+                font-size: Theme.text-caption;
+                font-weight: 700;
+                vertical-alignment: center;
+                color: root.state == "ok" ? Theme.success
+                    : (root.state == "err" ? Theme.error
+                    : (root.state == "warn" ? Theme.warning : Theme.on-surface));
+            }
+        }
+    }
+}
+
+component ThemeSegmentButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-height: Theme.touch-target;
+    border-radius: Theme.radius-sm;
+    background: root.selected ? Theme.primary-container : (seg-ta.pressed ? Theme.outline : transparent);
+    border-width: root.selected ? 1px : 0px;
+    border-color: Theme.primary.transparentize(0.5);
+
+    accessible-role: button;
+    accessible-label: "Theme: " + root.label + (root.selected ? " (selected)" : "");
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    seg-ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.primary : Theme.on-surface-variant;
+            font-size: Theme.text-secondary;
+            font-weight: root.selected ? 700 : 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component SettingsScreen inherits Rectangle {
+    in property <string> source-profile-label: "User 0";
+    in property <string> diag-sdk: "37";
+    in property <string> diag-network: "Granted";
+    in property <string> diag-cross-user: "Granted";
+    in property <string> diag-notifications: "Granted";
     in property <string> readiness-level;
     in property <string> readiness-title;
     in property <string> readiness-detail;
     in property <string> adb-grant-command;
     in property <string> profile-info-text;
     in property <bool> busy;
+    in property <string> busy-label: "Working…";
+    in property <bool> server-running;
     in property <bool> encryption-enabled;
     in property <bool> password-configured;
     in property <bool> hide-clipboard;
@@ -37,15 +122,18 @@ export component SettingsScreen inherits Rectangle {
     callback copy-adb-command();
     callback refresh-status();
 
+    background: Theme.background;
+
     ScrollView {
         VerticalLayout {
             padding-left: Theme.space-md;
             padding-right: Theme.space-md;
-            padding-bottom: Theme.space-lg;
+            padding-top: Theme.space-xs;
+            padding-bottom: Theme.space-xl;
             spacing: Theme.space-lg;
 
             if root.busy: LoadingIndicator {
-                label: "Working…";
+                label: root.busy-label;
             }
             if root.banner != "": FeedbackBanner {
                 message: root.banner;
@@ -57,14 +145,47 @@ export component SettingsScreen inherits Rectangle {
 
             SettingsSection {
                 title: "Security";
-                Body {
-                    text: root.password-configured
-                        ? "A sharing password is stored in the Android Keystore on this profile. Every profile must use the same password."
-                        : "No sharing password is set. Use the same password (at least 8 characters) in every profile.";
+
+                // Keystore status badge
+                Rectangle {
+                    border-radius: Theme.radius-md;
+                    background: root.password-configured ? Theme.success-container : Theme.warning-container;
+                    border-width: 1px;
+                    border-color: (root.password-configured ? Theme.success : Theme.warning).transparentize(0.6);
+                    min-height: ks-row.min-height;
+
+                    ks-row := HorizontalLayout {
+                        padding: Theme.space-md-sm;
+                        spacing: Theme.space-sm;
+                        VerticalLayout {
+                            alignment: center;
+                            AppIcon {
+                                name: root.password-configured ? "lock" : "unlock";
+                                size: Theme.icon-sm;
+                                tint: root.password-configured ? Theme.success : Theme.warning;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.password-configured
+                                ? "Key stored in hardware-backed Android Keystore"
+                                : "No sharing password configured in this profile";
+                            color: root.password-configured ? Theme.success : Theme.warning;
+                            font-size: Theme.text-secondary;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+                    }
                 }
+
+                BodyText {
+                    text: "Set the identical sharing password (minimum 8 characters) in every participating profile. Derived with Argon2id and verified via X25519-PSK before any item is exchanged.";
+                }
+
                 AppTextField {
                     label: "New sharing password";
-                    placeholder: "New sharing password (8+ characters)";
+                    placeholder: "Sharing password (8+ characters)";
                     password: true;
                     text <=> root.password-input;
                     enabled: !root.busy;
@@ -74,19 +195,30 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
                 }
+
                 AppButton {
                     text: root.password-configured ? "Update sharing password" : "Set sharing password";
+                    icon: "lock";
                     kind: "primary";
+                    prominent: true;
                     enabled: !root.busy && root.password-input != "";
                     clicked => {
                         root.save-password(root.password-input);
                     }
                 }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.outline;
+                }
+
                 SwitchRow {
                     title: "Authenticated encryption";
-                    detail: root.password-configured
-                        ? "Peers must prove they know the password before any item is exchanged. Turning it on or off stops current sharing."
-                        : "Set a sharing password first.";
+                    detail: !root.password-configured
+                        ? "Set a sharing password above to enable encrypted transfers."
+                        : (root.server-running
+                            ? "Requires matching password across profiles. Changing this stops the active share."
+                            : "Requires matching password across profiles (ChaCha20-Poly1305).");
                     checked: root.encryption-enabled;
                     enabled: root.password-configured && !root.busy;
                     toggled(v) => {
@@ -96,41 +228,95 @@ export component SettingsScreen inherits Rectangle {
             }
 
             SettingsSection {
-                title: "Privacy";
+                title: "Privacy & appearance";
+
                 SwitchRow {
                     title: "Hide clipboard in notifications";
-                    detail: "Shared text and clipboard contents are not shown on the lock screen or in notification text.";
+                    detail: "Masks shared text and clipboard contents on the lock screen and in notification previews.";
                     checked: root.hide-clipboard;
                     toggled(v) => {
                         root.toggle-hide-clipboard(v);
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.outline;
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Text {
+                        text: "Appearance";
+                        color: Theme.on-surface;
+                        font-size: Theme.text-card-title;
+                        font-weight: 600;
+                    }
+                    Rectangle {
+                        background: Theme.surface-high;
+                        border-radius: Theme.radius-md;
+                        border-width: 1px;
+                        border-color: Theme.outline;
+                        HorizontalLayout {
+                            padding: 4px;
+                            spacing: 4px;
+                            ThemeSegmentButton {
+                                label: "System";
+                                selected: Theme.theme-mode == "system";
+                                clicked => {
+                                    Theme.theme-mode = "system";
+                                }
+                            }
+                            ThemeSegmentButton {
+                                label: "Dark";
+                                selected: Theme.theme-mode == "dark";
+                                clicked => {
+                                    Theme.theme-mode = "dark";
+                                }
+                            }
+                            ThemeSegmentButton {
+                                label: "Light";
+                                selected: Theme.theme-mode == "light";
+                                clicked => {
+                                    Theme.theme-mode = "light";
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             SettingsSection {
                 title: "Transport";
-                Body {
-                    text: "Listening port on 127.0.0.1 (1024–65535). It must be the same in every profile. Changing it stops current sharing.";
+                BodyText {
+                    text: root.server-running
+                        ? "Local loopback TCP port on 127.0.0.1 (1024–65535). Must match in every profile. Saving a new port stops the active share."
+                        : "Local loopback TCP port on 127.0.0.1 (1024–65535). Must match in every profile (default 2411).";
                 }
                 HorizontalLayout {
                     spacing: Theme.space-sm;
                     AppTextField {
                         horizontal-stretch: 1;
                         label: "Listening port";
-                        placeholder: "Port";
+                        placeholder: "2411";
                         numeric: true;
+                        monospace: true;
                         text <=> root.port-input;
                         enabled: !root.busy;
                         accepted(t) => {
                             root.save-port(t);
                         }
                     }
-                    AppButton {
-                        text: "Save port";
-                        kind: "tonal";
-                        enabled: !root.busy;
-                        clicked => {
-                            root.save-port(root.port-input);
+                    VerticalLayout {
+                        alignment: center;
+                        AppButton {
+                            text: "Save port";
+                            kind: "tonal";
+                            prominent: true;
+                            enabled: !root.busy;
+                            clicked => {
+                                root.save-port(root.port-input);
+                            }
                         }
                     }
                 }
@@ -143,18 +329,56 @@ export component SettingsScreen inherits Rectangle {
                     title: root.readiness-title;
                     detail: root.readiness-detail;
                 }
+
+                // Structured environment & permission checklist
+                VerticalLayout {
+                    spacing: Theme.space-sm;
+                    DiagRow {
+                        label: "Current profile";
+                        value: root.source-profile-label;
+                        mono: true;
+                    }
+                    DiagRow {
+                        label: "Android SDK";
+                        value: root.diag-sdk;
+                        mono: true;
+                    }
+                    DiagRow {
+                        label: "Loopback socket (Network)";
+                        value: root.diag-network;
+                        state: root.diag-network == "Granted" ? "ok" : "err";
+                    }
+                    DiagRow {
+                        label: "Cross-profile loopback";
+                        value: root.diag-cross-user;
+                        state: root.diag-cross-user == "Granted" ? "ok" : "err";
+                    }
+                    DiagRow {
+                        label: "Notifications";
+                        value: root.diag-notifications;
+                        state: root.diag-notifications == "Granted" ? "ok" : "warn";
+                    }
+                }
+
                 if root.adb-grant-command != "": VerticalLayout {
                     spacing: Theme.space-sm;
-                    Body {
-                        text: "This profile needs a permission that only ADB can grant. Run this on a computer with USB debugging, then tap Refresh:";
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.outline;
+                    }
+                    BodyText {
+                        text: "One-time ADB setup required for this profile. Run on a computer with USB debugging enabled, then tap Refresh:";
                     }
                     Rectangle {
-                        background: Theme.background;
+                        background: Theme.surface-high;
                         border-radius: Theme.radius-sm;
+                        border-width: 1px;
+                        border-color: Theme.outline;
                         VerticalLayout {
-                            padding: Theme.space-sm + 2px;
+                            padding: Theme.space-md-sm;
                             Text {
                                 text: root.adb-grant-command;
+                                font-family: Theme.font-mono;
                                 color: Theme.primary;
                                 font-size: Theme.text-caption;
                                 wrap: word-wrap;
@@ -164,17 +388,17 @@ export component SettingsScreen inherits Rectangle {
                     }
                     AppButton {
                         text: "Copy ADB command";
+                        icon: "copy";
                         kind: "tonal";
                         clicked => {
                             root.copy-adb-command();
                         }
                     }
                 }
-                Body {
-                    text: root.profile-info-text;
-                }
+
                 AppButton {
                     text: "Refresh diagnostics";
+                    icon: "refresh";
                     kind: "tonal";
                     clicked => {
                         root.refresh-status();

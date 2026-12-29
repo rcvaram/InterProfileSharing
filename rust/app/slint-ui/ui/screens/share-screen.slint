@@ -1,108 +1,343 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppButton } from "../components/app-button.slint";
-import { StatusBanner } from "../components/status-banner.slint";
+import { AppIcon } from "../components/icons.slint";
+import { BridgeConduitBar } from "../components/bridge-conduit-bar.slint";
 import { FeedbackBanner } from "../components/feedback-banner.slint";
 import { LoadingIndicator } from "../components/loading-indicator.slint";
-import { EmptyState } from "../components/empty-state.slint";
-import { ShareActionCard } from "../components/share-action-card.slint";
 import { AppTextField } from "../components/text-field.slint";
 
-component SectionLabel inherits Text {
-    color: Theme.primary;
+component SectionHeading inherits Text {
+    color: Theme.secondary;
     font-size: Theme.text-secondary;
     font-weight: 700;
     accessible-role: text;
 }
 
-component SendSection inherits VerticalLayout {
+component IconBadge inherits Rectangle {
+    in property <string> icon;
+    in property <color> bg: Theme.surface-high;
+    in property <color> fg: Theme.primary;
+
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: root.bg;
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            AppIcon {
+                name: root.icon;
+                size: Theme.icon-md;
+                tint: root.fg;
+            }
+        }
+    }
+}
+
+component ActiveOutgoingCard inherits Rectangle {
+    in property <string> summary;
+    callback stop-clicked();
+
+    background: Theme.primary-container;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.primary.transparentize(0.55);
+    min-height: card-body.min-height;
+
+    card-body := VerticalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-md-sm;
+
+        HorizontalLayout {
+            spacing: Theme.space-md-sm;
+            VerticalLayout {
+                alignment: start;
+                IconBadge {
+                    icon: "bridge";
+                    bg: Theme.surface.transparentize(0.35);
+                    fg: Theme.primary;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: "Sharing from this profile";
+                    color: Theme.primary;
+                    font-size: Theme.text-secondary;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.summary;
+                    color: Theme.on-primary-container;
+                    font-size: Theme.text-body;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Keep ProfileBridge open in recents, switch to the destination profile, and open ProfileBridge to receive.";
+                    color: Theme.on-primary-container.transparentize(0.18);
+                    font-size: Theme.text-caption;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        AppButton {
+            text: "Stop sharing";
+            icon: "stop";
+            kind: "tonal";
+            clicked => {
+                root.stop-clicked();
+            }
+        }
+    }
+}
+
+component SendWorkspaceSurface inherits VerticalLayout {
     in property <bool> enabled;
+    in property <bool> hide-clipboard;
     in-out property <string> draft-text;
     callback files();
     callback clipboard();
     callback text-submitted(string);
+
     spacing: Theme.space-sm;
 
-    SectionLabel {
-        text: "Send to another profile";
+    SectionHeading {
+        text: "Send from this profile";
     }
-    ShareActionCard {
-        title: "Files";
-        description: "Choose one or more files with the Android document picker.";
-        button-text: "Select files";
-        enabled: root.enabled;
-        activated => {
-            root.files();
-        }
-    }
-    ShareActionCard {
-        title: "Clipboard";
-        description: "Shares whatever is on the clipboard right now. Hidden in notifications if you enable that in Settings.";
-        button-text: "Share clipboard";
-        button-kind: "tonal";
-        enabled: root.enabled;
-        activated => {
-            root.clipboard();
-        }
-    }
-    ShareActionCard {
-        title: "Text or link";
-        description: "Type or paste text or a URL.";
-        button-text: "Share text";
-        button-kind: "tonal";
-        enabled: root.enabled && root.draft-text != "";
-        activated => {
-            root.text-submitted(root.draft-text);
-        }
-        AppTextField {
-            label: "Text or link to share";
-            placeholder: "Text or link";
-            text <=> root.draft-text;
-            enabled: root.enabled;
-            accepted(t) => {
-                if (root.enabled && t != "") {
-                    root.text-submitted(t);
+
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        border-width: 1px;
+        border-color: Theme.outline;
+        min-height: send-body.min-height;
+
+        send-body := VerticalLayout {
+            padding: Theme.space-md;
+            spacing: Theme.space-md;
+
+            // 1. Primary Action: Files
+            VerticalLayout {
+                spacing: Theme.space-md-sm;
+                HorizontalLayout {
+                    spacing: Theme.space-md-sm;
+                    VerticalLayout {
+                        alignment: start;
+                        IconBadge {
+                            icon: "file";
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: "Files";
+                            color: Theme.on-surface;
+                            font-size: Theme.text-card-title;
+                            font-weight: 600;
+                            accessible-role: text;
+                        }
+                        Text {
+                            text: "Choose one or multiple documents, photos, archives, or contacts.";
+                            color: Theme.on-surface-variant;
+                            font-size: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                AppButton {
+                    text: "Select files";
+                    icon: "file";
+                    kind: "primary";
+                    prominent: true;
+                    enabled: root.enabled;
+                    clicked => {
+                        root.files();
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.outline;
+            }
+
+            // 2. Quick Action Row: Current Clipboard
+            HorizontalLayout {
+                spacing: Theme.space-md-sm;
+                VerticalLayout {
+                    alignment: center;
+                    IconBadge {
+                        icon: "clipboard";
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: "Current clipboard";
+                        color: Theme.on-surface;
+                        font-size: Theme.text-card-title;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.hide-clipboard
+                            ? "Text, link, or copied media · Hidden on lock screen"
+                            : "Shares copied text, link, or media";
+                        color: Theme.on-surface-variant;
+                        font-size: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    AppButton {
+                        text: "Share";
+                        kind: "tonal";
+                        enabled: root.enabled;
+                        a11y-label: "Share current clipboard";
+                        clicked => {
+                            root.clipboard();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.outline;
+            }
+
+            // 3. Inline Composer: Text or URL
+            VerticalLayout {
+                spacing: Theme.space-sm;
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    VerticalLayout {
+                        alignment: center;
+                        AppIcon {
+                            name: "link";
+                            size: Theme.icon-sm;
+                            tint: Theme.primary;
+                        }
+                    }
+                    Text {
+                        text: "Text or link";
+                        color: Theme.on-surface;
+                        font-size: Theme.text-card-title;
+                        font-weight: 600;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    AppTextField {
+                        horizontal-stretch: 1;
+                        label: "Text or link to share";
+                        placeholder: "Paste text or URL…";
+                        text <=> root.draft-text;
+                        enabled: root.enabled;
+                        accepted(t) => {
+                            if (root.enabled && t != "") {
+                                root.text-submitted(t);
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        AppButton {
+                            text: "Share";
+                            kind: "tonal";
+                            prominent: true;
+                            enabled: root.enabled && root.draft-text != "";
+                            a11y-label: "Share entered text or link";
+                            clicked => {
+                                root.text-submitted(root.draft-text);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-component ReceiveSection inherits VerticalLayout {
+component ReceiveWorkspaceSurface inherits VerticalLayout {
     in property <bool> enabled;
     in property <bool> remote-active;
     callback check();
     callback stop-remote();
+
     spacing: Theme.space-sm;
 
-    SectionLabel {
-        text: "Receive from another profile";
+    SectionHeading {
+        text: "Receive into this profile";
     }
+
     Rectangle {
         background: Theme.surface;
         border-radius: Theme.radius-lg;
-        VerticalLayout {
+        border-width: 1px;
+        border-color: root.remote-active ? Theme.success.transparentize(0.5) : Theme.outline;
+        min-height: recv-body.min-height;
+
+        recv-body := VerticalLayout {
             padding: Theme.space-md;
-            spacing: Theme.space-sm;
-            if !root.remote-active: EmptyState {
-                title: "Nothing reported yet";
-                detail: "Items shared by another profile appear as notifications in this profile, where you can save or copy them. This screen does not keep a list.";
+            spacing: Theme.space-md-sm;
+
+            HorizontalLayout {
+                spacing: Theme.space-md-sm;
+                VerticalLayout {
+                    alignment: start;
+                    IconBadge {
+                        icon: "inbox";
+                        bg: root.remote-active ? Theme.success-container : Theme.surface-high;
+                        fg: root.remote-active ? Theme.success : Theme.primary;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text {
+                        text: root.remote-active
+                            ? "Another profile is sharing"
+                            : "Pull shared items into notifications";
+                        color: Theme.on-surface;
+                        font-size: Theme.text-card-title;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.remote-active
+                            ? "Reported by the last check. Open your Android notifications to save SHA-256 verified files to Downloads or copy text."
+                            : "Incoming items appear as Android notifications in this profile so you confirm before saving files or copying text.";
+                        color: Theme.on-surface-variant;
+                        font-size: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
             }
-            if root.remote-active: EmptyState {
-                title: "Another profile is sharing";
-                detail: "Reported by the last check. Look for the notification to save files or copy text.";
-            }
+
             AppButton {
                 text: "Check for shared items";
-                kind: "primary";
+                icon: "refresh";
+                kind: "tonal";
                 enabled: root.enabled;
                 clicked => {
                     root.check();
                 }
             }
+
             if root.remote-active: AppButton {
                 text: "Stop remote sharing";
-                kind: "tonal";
+                icon: "stop";
+                kind: "warning-tonal";
                 clicked => {
                     root.stop-remote();
                 }
@@ -112,11 +347,16 @@ component ReceiveSection inherits VerticalLayout {
 }
 
 export component ShareScreen inherits Rectangle {
+    in property <string> source-profile-label: "User 0";
+    in property <string> port-label: "2411";
     in property <string> readiness-level;
     in property <string> readiness-title;
     in property <string> readiness-detail;
+    in property <bool> encryption-enabled;
+    in property <bool> hide-clipboard;
     in property <bool> transport-enabled;
     in property <bool> busy;
+    in property <string> busy-label: "Working…";
     in property <bool> server-running;
     in property <string> server-summary;
     in property <bool> remote-server-active;
@@ -135,26 +375,38 @@ export component ShareScreen inherits Rectangle {
     callback stop-remote();
 
     property <bool> actions-enabled: root.transport-enabled && !root.busy;
+    background: Theme.background;
 
-    ScrollView {
-        VerticalLayout {
+    property <length> pane-width: max(260px, (root.width - Theme.space-md * 2 - Theme.space-lg - 12px) / 2);
+
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        if !root.landscape: VerticalLayout {
             padding-left: Theme.space-md;
             padding-right: Theme.space-md;
+            padding-top: Theme.space-xs;
             padding-bottom: Theme.space-lg;
             spacing: Theme.space-md;
 
-            StatusBanner {
-                level: root.readiness-level;
-                title: root.readiness-title;
-                detail: root.readiness-detail;
-                action-text: root.readiness-level == "blocked" ? "Open diagnostics in Settings" : "";
-                action => {
+            BridgeConduitBar {
+                source-profile-label: root.source-profile-label;
+                port-label: root.port-label;
+                readiness-level: root.readiness-level;
+                readiness-title: root.readiness-title;
+                readiness-detail: root.readiness-detail;
+                encryption-enabled: root.encryption-enabled;
+                server-running: root.server-running;
+                remote-server-active: root.remote-server-active;
+                open-diagnostics => {
                     root.open-settings();
                 }
             }
+
             if root.busy: LoadingIndicator {
-                label: "Working…";
+                label: root.busy-label;
             }
+
             if root.banner != "": FeedbackBanner {
                 message: root.banner;
                 level: root.banner-level;
@@ -162,38 +414,57 @@ export component ShareScreen inherits Rectangle {
                     root.dismiss-banner();
                 }
             }
-            if root.server-running: Rectangle {
-                background: Theme.primary-container;
-                border-radius: Theme.radius-lg;
-                VerticalLayout {
-                    padding: Theme.space-md;
-                    spacing: Theme.space-sm;
-                    Text {
-                        text: "Sharing from this profile";
-                        color: Theme.primary;
-                        font-size: Theme.text-secondary;
-                        font-weight: 700;
-                    }
-                    Text {
-                        text: root.server-summary;
-                        color: Theme.on-surface;
-                        font-size: Theme.text-body;
-                        wrap: word-wrap;
-                    }
-                    AppButton {
-                        text: "Stop sharing";
-                        kind: "tonal";
-                        clicked => {
-                            root.stop-local();
-                        }
-                    }
+
+            if root.server-running: ActiveOutgoingCard {
+                summary: root.server-summary;
+                stop-clicked => {
+                    root.stop-local();
                 }
             }
 
-            if !root.landscape: VerticalLayout {
-                spacing: Theme.space-lg;
-                SendSection {
+            SendWorkspaceSurface {
+                enabled: root.actions-enabled;
+                hide-clipboard: root.hide-clipboard;
+                draft-text <=> root.draft-text;
+                files => {
+                    root.files();
+                }
+                clipboard => {
+                    root.clipboard();
+                }
+                text-submitted(t) => {
+                    root.text-submitted(t);
+                }
+            }
+
+            ReceiveWorkspaceSurface {
+                enabled: root.actions-enabled;
+                remote-active: root.remote-server-active;
+                check => {
+                    root.check-remote();
+                }
+                stop-remote => {
+                    root.stop-remote();
+                }
+            }
+        }
+
+        if root.landscape: HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            padding-top: Theme.space-xs;
+            padding-bottom: Theme.space-lg;
+            spacing: Theme.space-lg;
+
+            // Left Column: Send Operations
+            VerticalLayout {
+                width: root.pane-width;
+                alignment: start;
+                spacing: Theme.space-md;
+
+                SendWorkspaceSurface {
                     enabled: root.actions-enabled;
+                    hide-clipboard: root.hide-clipboard;
                     draft-text <=> root.draft-text;
                     files => {
                         root.files();
@@ -205,7 +476,48 @@ export component ShareScreen inherits Rectangle {
                         root.text-submitted(t);
                     }
                 }
-                ReceiveSection {
+            }
+
+            // Right Column: Conduit Status, Active Session & Receive
+            VerticalLayout {
+                width: root.pane-width;
+                alignment: start;
+                spacing: Theme.space-md;
+
+                BridgeConduitBar {
+                    source-profile-label: root.source-profile-label;
+                    port-label: root.port-label;
+                    readiness-level: root.readiness-level;
+                    readiness-title: root.readiness-title;
+                    readiness-detail: root.readiness-detail;
+                    encryption-enabled: root.encryption-enabled;
+                    server-running: root.server-running;
+                    remote-server-active: root.remote-server-active;
+                    open-diagnostics => {
+                        root.open-settings();
+                    }
+                }
+
+                if root.busy: LoadingIndicator {
+                    label: root.busy-label;
+                }
+
+                if root.banner != "": FeedbackBanner {
+                    message: root.banner;
+                    level: root.banner-level;
+                    dismiss => {
+                        root.dismiss-banner();
+                    }
+                }
+
+                if root.server-running: ActiveOutgoingCard {
+                    summary: root.server-summary;
+                    stop-clicked => {
+                        root.stop-local();
+                    }
+                }
+
+                ReceiveWorkspaceSurface {
                     enabled: root.actions-enabled;
                     remote-active: root.remote-server-active;
                     check => {
@@ -213,37 +525,6 @@ export component ShareScreen inherits Rectangle {
                     }
                     stop-remote => {
                         root.stop-remote();
-                    }
-                }
-            }
-            if root.landscape: HorizontalLayout {
-                spacing: Theme.space-lg;
-                SendSection {
-                    horizontal-stretch: 1;
-                    enabled: root.actions-enabled;
-                    draft-text <=> root.draft-text;
-                    files => {
-                        root.files();
-                    }
-                    clipboard => {
-                        root.clipboard();
-                    }
-                    text-submitted(t) => {
-                        root.text-submitted(t);
-                    }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: start;
-                    ReceiveSection {
-                        enabled: root.actions-enabled;
-                        remote-active: root.remote-server-active;
-                        check => {
-                            root.check-remote();
-                        }
-                        stop-remote => {
-                            root.stop-remote();
-                        }
                     }
                 }
             }

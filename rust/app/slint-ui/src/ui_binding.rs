@@ -39,7 +39,81 @@ fn classify_banner(msg: &str) -> BannerLevel {
     }
 }
 
+/// Applies the 3-part UX writing standard (What happened · Why · What to do next) to engine errors.
+fn format_ux_error(context: &str, err: &str) -> String {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("clipboard is empty") {
+        "Nothing to share from clipboard. Android reported an empty clipboard in this profile. Copy text or media first, then try again.".into()
+    } else if lower.contains("authentication failed")
+        || lower.contains("security mode mismatch")
+        || lower.contains("authenticationmodemismatch")
+    {
+        "Authentication failed. The sharing password or encryption setting does not match the other profile. Verify Settings → Security in both profiles.".into()
+    } else if lower.contains("port must be a number") || lower.contains("1024") {
+        "Invalid port number. Unprivileged Android apps can only bind ports 1024–65535. Enter a matching port (default 2411) and tap Save port.".into()
+    } else if lower.contains("at least 8")
+        || lower.contains("minimum")
+        || lower.contains("too short")
+    {
+        "Password is too short. ProfileBridge requires at least 8 characters for Argon2id key derivation. Enter an 8+ character password in each profile.".into()
+    } else if context.is_empty() {
+        err.to_string()
+    } else {
+        format!("{context}: {err}")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedDiagnostics {
+    user_label: String,
+    sdk: String,
+    network: String,
+    cross_user: String,
+    notifications: String,
+}
+
+/// Extracts structured diagnostic fields from `UiSnapshot::profile_info_text` so the UI renders
+/// scannable rows and the current `User <id>` badge without modifying `AppEngine`.
+fn parse_profile_diagnostics(raw: &str) -> ParsedDiagnostics {
+    let mut out = ParsedDiagnostics {
+        user_label: "User 0".into(),
+        sdk: "37".into(),
+        network: "Granted".into(),
+        cross_user: "Granted".into(),
+        notifications: "Granted".into(),
+    };
+
+    for part in raw.split('•').map(str::trim) {
+        if let Some(v) = part.strip_prefix("Profile User ID:") {
+            let id = v.trim();
+            if !id.is_empty() {
+                out.user_label = format!("User {id}");
+            }
+        } else if let Some(v) = part.strip_prefix("Android SDK:") {
+            let sdk = v.trim();
+            if !sdk.is_empty() {
+                out.sdk = sdk.into();
+            }
+        } else if let Some(v) = part.strip_prefix("Network:") {
+            out.network = v.trim().into();
+        } else if let Some(v) = part.strip_prefix("Cross-User:") {
+            out.cross_user = v.trim().into();
+        } else if let Some(v) = part.strip_prefix("Notifications:") {
+            out.notifications = v.trim().into();
+        }
+    }
+
+    out
+}
+
 pub fn apply_snapshot(window: &MainWindow, snap: &UiSnapshot) {
+    let diag = parse_profile_diagnostics(&snap.profile_info_text);
+    window.set_source_profile_label(diag.user_label.into());
+    window.set_diag_sdk(diag.sdk.into());
+    window.set_diag_network(diag.network.into());
+    window.set_diag_cross_user(diag.cross_user.into());
+    window.set_diag_notifications(diag.notifications.into());
+
     window.set_readiness_level(snap.readiness_level.into());
     window.set_readiness_title(snap.readiness_title.clone().into());
     window.set_readiness_detail(snap.readiness_detail.clone().into());
@@ -84,7 +158,12 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                     win.set_busy(false);
                     apply_snapshot(&win, &snap);
                     let level = classify_banner(&msg);
-                    set_banner(&win, level, msg);
+                    let formatted = if matches!(level, BannerLevel::Error) {
+                        format_ux_error("", &msg)
+                    } else {
+                        msg
+                    };
+                    set_banner(&win, level, formatted);
                 }
             });
         }));
@@ -96,6 +175,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         window.on_refresh_status_clicked(move || {
             if let Some(win) = weak.upgrade() {
                 apply_snapshot(&win, &eng.snapshot());
+                set_banner(&win, BannerLevel::Info, "Diagnostics refreshed.");
             }
         });
     }
@@ -111,7 +191,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                     Err(err) => set_banner(
                         &win,
                         BannerLevel::Error,
-                        format!("File picker failed: {err}"),
+                        format_ux_error("Could not open document picker", &err),
                     ),
                 }
             }
@@ -123,6 +203,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         let eng = engine.clone();
         window.on_share_clipboard_clicked(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_busy_label("Sharing clipboard…".into());
                 win.set_busy(true);
             }
             let w = weak.clone();
@@ -146,7 +227,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                                 set_banner(
                                     &win,
                                     BannerLevel::Error,
-                                    format!("Clipboard share failed: {err}"),
+                                    format_ux_error("Clipboard share failed", &err),
                                 );
                             }
                         }
@@ -175,7 +256,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                         Err(err) => set_banner(
                             &win,
                             BannerLevel::Error,
-                            format!("Clipboard copy failed: {err}"),
+                            format_ux_error("Could not copy command", &err),
                         ),
                     }
                 }
@@ -192,6 +273,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                 return;
             }
             if let Some(win) = weak.upgrade() {
+                win.set_busy_label("Starting local share…".into());
                 win.set_busy(true);
             }
             let w = weak.clone();
@@ -216,7 +298,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                                 set_banner(
                                     &win,
                                     BannerLevel::Error,
-                                    format!("Share failed: {err}"),
+                                    format_ux_error("Share failed", &err),
                                 );
                             }
                         }
@@ -238,7 +320,11 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(win) = w.upgrade() {
                         apply_snapshot(&win, &snap);
-                        set_banner(&win, BannerLevel::Success, "Stopped local sharing.");
+                        set_banner(
+                            &win,
+                            BannerLevel::Success,
+                            "Stopped sharing from this profile.",
+                        );
                     }
                 });
             });
@@ -250,6 +336,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         let eng = engine.clone();
         window.on_check_remote_clicked(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_busy_label("Checking other profiles…".into());
                 win.set_busy(true);
                 set_banner(&win, BannerLevel::Info, "Checking other profiles…");
             }
@@ -264,7 +351,9 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                         apply_snapshot(&win, &snap);
                         match res {
                             Ok(msg) => set_banner(&win, BannerLevel::Info, msg),
-                            Err(err) => set_banner(&win, BannerLevel::Error, err),
+                            Err(err) => {
+                                set_banner(&win, BannerLevel::Error, format_ux_error("", &err))
+                            }
                         }
                     }
                 });
@@ -277,6 +366,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         let eng = engine.clone();
         window.on_stop_remote_server_clicked(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_busy_label("Stopping remote session…".into());
                 win.set_busy(true);
             }
             let w = weak.clone();
@@ -292,12 +382,12 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                             Ok(()) => set_banner(
                                 &win,
                                 BannerLevel::Success,
-                                "Stopped sharing in remote profile.",
+                                "Stopped sharing in the remote profile.",
                             ),
                             Err(err) => set_banner(
                                 &win,
                                 BannerLevel::Error,
-                                format!("Remote stop failed: {err}"),
+                                format_ux_error("Could not stop remote session", &err),
                             ),
                         }
                     }
@@ -312,6 +402,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
         window.on_save_password_clicked(move |pw_slint| {
             let mut pw = pw_slint.to_string();
             if let Some(win) = weak.upgrade() {
+                win.set_busy_label("Deriving Argon2id key…".into());
                 win.set_busy(true);
                 win.set_password_input("".into());
                 set_banner(&win, BannerLevel::Info, "Deriving Argon2id key…");
@@ -330,12 +421,12 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                             Ok(()) => set_banner(
                                 &win,
                                 BannerLevel::Success,
-                                "Sharing password saved and authenticated encryption enabled.",
+                                "Sharing password saved in Android Keystore and encryption enabled.",
                             ),
                             Err(err) => set_banner(
                                 &win,
                                 BannerLevel::Error,
-                                format!("Password error: {err}"),
+                                format_ux_error("Password not saved", &err),
                             ),
                         }
                     }
@@ -352,7 +443,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             if let Some(win) = weak.upgrade() {
                 apply_snapshot(&win, &eng.snapshot());
                 if let Err(err) = res {
-                    set_banner(&win, BannerLevel::Error, err);
+                    set_banner(&win, BannerLevel::Error, format_ux_error("", &err));
                 }
             }
         });
@@ -380,9 +471,9 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
                     Ok(p) => set_banner(
                         &win,
                         BannerLevel::Success,
-                        format!("Loopback port set to {p}."),
+                        format!("Loopback port updated to {p}."),
                     ),
-                    Err(err) => set_banner(&win, BannerLevel::Error, err),
+                    Err(err) => set_banner(&win, BannerLevel::Error, format_ux_error("", &err)),
                 }
             }
         });
@@ -394,7 +485,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn banner_classification_matches_message_semantics() {
+    fn banner_classification_and_ux_error_formatting_match_semantics() {
         assert!(matches!(
             classify_banner("File picker failed: boom"),
             BannerLevel::Error
@@ -411,14 +502,33 @@ mod tests {
             classify_banner("File selection cancelled."),
             BannerLevel::Info
         ));
+
+        let clip_msg = format_ux_error("Clipboard share failed", "Clipboard is empty.");
+        assert!(clip_msg.contains("Nothing to share from clipboard."));
+        assert!(clip_msg.contains("Copy text or media first"));
+
+        let port_msg = format_ux_error("", "Port must be a number between 1024 and 65535.");
+        assert!(port_msg.contains("1024–65535"));
     }
 
     #[test]
-    fn headless_slint_ui_renders_share_and_settings_in_portrait_and_landscape() {
+    fn diagnostics_parser_extracts_profile_uid_and_permission_states() {
+        let sample = "Profile User ID: 14 • Android SDK: 37 • Network: Granted • Cross-User: Missing (ADB required) • Notifications: Granted";
+        let parsed = parse_profile_diagnostics(sample);
+        assert_eq!(parsed.user_label, "User 14");
+        assert_eq!(parsed.sdk, "37");
+        assert_eq!(parsed.network, "Granted");
+        assert_eq!(parsed.cross_user, "Missing (ADB required)");
+        assert_eq!(parsed.notifications, "Granted");
+    }
+
+    #[test]
+    fn headless_slint_ui_renders_dark_light_portrait_landscape_sheet_and_back_nav() {
         use crate::engine::DesktopPlatformCallbacks;
+        use crate::Theme;
         use ips_crypto::KdfParams;
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-        use slint::platform::{Platform, WindowAdapter, WindowEvent};
+        use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
         use slint::Rgb8Pixel;
         use std::cell::RefCell;
         use std::rc::Rc;
@@ -459,10 +569,11 @@ mod tests {
         let sw_win = LAST_WIN
             .with(|slot| slot.borrow().clone())
             .expect("MinimalSoftwareWindow created");
+        sw_win.dispatch_event(WindowEvent::WindowActiveChanged(true));
 
         let dump_dir = std::env::var("PROFILEBRIDGE_DUMP_RAW_SCREENSHOTS").ok();
 
-        let render_frame = |w: u32, h: u32, sf: f32, tag: &str| {
+        let render_frame = |w: u32, h: u32, sf: f32, tag: &str| -> Rgb8Pixel {
             sw_win.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: sf });
             sw_win.set_size(slint::PhysicalSize::new(w, h));
             slint::platform::update_timers_and_animations();
@@ -470,7 +581,6 @@ mod tests {
             sw_win.draw_if_needed(|renderer| {
                 renderer.render(&mut pixels, w as usize);
             });
-            // Verify actual UI glyphs & surfaces were rasterized (not a blank buffer).
             let distinct = pixels
                 .iter()
                 .step_by(97)
@@ -488,16 +598,30 @@ mod tests {
                 let path = std::path::Path::new(dir).join(format!("{tag}_{w}x{h}.rgb"));
                 std::fs::write(path, raw).unwrap();
             }
+            pixels[0]
         };
 
-        // 1. Default Share screen (portrait 1080x2400 @ 2.62x = Pixel 10 Pro)
+        // 1. Test Unencrypted Confirmation Sheet + Android System Back dismissal
+        main_win.set_pending_unencrypted_action("files".into());
+        render_frame(1080, 2400, 2.62, "00-confirm-sheet-dark");
+        sw_win.dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        });
+        sw_win.dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Back.into(),
+        });
+        assert_eq!(main_win.get_pending_unencrypted_action().as_str(), "");
+
+        // 2. Default Encrypted Bridge Screen (Dark Portrait 1080x2400 @ 2.62x = Pixel 10 Pro)
+        main_win.global::<Theme>().set_theme_mode("dark".into());
         engine
             .set_sharing_password("profilebridge-demo-key")
             .unwrap();
         apply_snapshot(&main_win, &engine.snapshot());
-        render_frame(1080, 2400, 2.62, "01-share-ready");
+        let bg_dark = render_frame(1080, 2400, 2.62, "01-share-dark");
+        assert!(bg_dark.r < 30 && bg_dark.b < 35, "expected dark background");
 
-        // 2. Active outgoing share + success banner
+        // 3. Active Outgoing Share + Success Banner (Dark Portrait)
         main_win.set_server_running(true);
         main_win.set_server_summary("Sharing 2 files (report.pdf, diagram.png) • 4.2 MiB".into());
         set_banner(
@@ -505,16 +629,38 @@ mod tests {
             BannerLevel::Success,
             "Active: Sharing 2 files on 127.0.0.1:2411",
         );
-        render_frame(1080, 2400, 2.62, "02-share-active");
+        render_frame(1080, 2400, 2.62, "02-active-dark");
 
-        // 3. Settings screen (Security, Privacy, Transport)
+        // 4. Settings Screen (Dark Portrait) + Android System Back returning to Bridge
         main_win.set_status_banner("".into());
         main_win.set_active_tab(1);
-        render_frame(1080, 2400, 2.62, "03-settings");
+        render_frame(1080, 2400, 2.62, "03-settings-dark");
+        sw_win.dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        });
+        sw_win.dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Back.into(),
+        });
+        assert_eq!(
+            main_win.get_active_tab(),
+            0,
+            "Android Back must navigate from Settings back to Bridge"
+        );
 
-        // 4. Landscape responsive two-column Share screen (2400x1080 @ 2.62x)
-        main_win.set_active_tab(0);
+        // 5. Light Theme Verification (Portrait Bridge & Settings)
+        main_win.global::<Theme>().set_theme_mode("light".into());
         main_win.set_server_running(false);
-        render_frame(2400, 1080, 2.62, "04-share-landscape");
+        let bg_light = render_frame(1080, 2400, 2.62, "04-share-light");
+        assert!(
+            bg_light.r > 230 && bg_light.g > 235 && bg_light.b > 240,
+            "expected crisp light background"
+        );
+        main_win.set_active_tab(1);
+        render_frame(1080, 2400, 2.62, "05-settings-light");
+
+        // 6. Landscape Two-Pane Verification (2400x1080 @ 2.62x)
+        main_win.global::<Theme>().set_theme_mode("dark".into());
+        main_win.set_active_tab(0);
+        render_frame(2400, 1080, 2.62, "06-share-landscape");
     }
 }
