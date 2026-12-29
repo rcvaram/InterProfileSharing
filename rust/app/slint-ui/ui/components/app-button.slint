@@ -1,24 +1,37 @@
 import { Theme } from "../theme.slint";
+import { AppIcon } from "icons.slint";
 
-// 48 dp minimum touch target. `kind`: "primary" | "tonal" | "text".
+// >=48dp touch target button with optional leading vector icon.
+// `kind`: "primary" | "tonal" | "text" | "warning-tonal".
 export component AppButton inherits Rectangle {
     in property <string> text;
+    in property <string> icon: "";
     in property <string> kind: "tonal";
+    in property <bool> prominent: false;
     in property <bool> enabled: true;
+    in property <string> a11y-label: "";
     callback clicked();
 
-    min-height: max(Theme.touch-target, btn-layout.min-height);
+    property <length> target-h: root.prominent ? Theme.control-height : Theme.touch-target;
+    property <color> fg-color: !root.enabled ? Theme.disabled-content
+        : root.kind == "primary" ? Theme.on-primary
+        : root.kind == "warning-tonal" ? Theme.warning
+        : root.kind == "text" ? Theme.primary
+        : Theme.on-surface;
+
+    min-height: max(root.target-h, btn-layout.min-height);
     min-width: max(Theme.touch-target, btn-layout.min-width);
     border-radius: Theme.radius-md;
-    background: !root.enabled ? Theme.surface-high
-        : root.kind == "primary" ? (ta.pressed ? Theme.primary.darker(0.2) : Theme.primary)
+    background: !root.enabled ? (root.kind == "text" ? transparent : Theme.surface-high)
+        : root.kind == "primary" ? (ta.pressed ? Theme.primary.darker(0.18) : Theme.primary)
+        : root.kind == "warning-tonal" ? (ta.pressed ? Theme.warning-container.darker(0.12) : Theme.warning-container)
         : root.kind == "tonal" ? (ta.pressed ? Theme.outline : Theme.surface-high)
         : (ta.pressed ? Theme.surface-high : transparent);
-    border-width: root.kind == "tonal" && root.enabled ? 1px : 0px;
-    border-color: Theme.outline;
+    border-width: (root.kind == "tonal" || root.kind == "warning-tonal") && root.enabled ? 1px : 0px;
+    border-color: root.kind == "warning-tonal" ? Theme.warning.transparentize(0.55) : Theme.outline;
 
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.a11y-label != "" ? root.a11y-label : root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => {
         if (root.enabled) {
@@ -34,22 +47,29 @@ export component AppButton inherits Rectangle {
     }
 
     btn-layout := HorizontalLayout {
-        padding-left: Theme.space-md;
-        padding-right: Theme.space-md;
+        padding-left: root.text == "" ? Theme.space-md-sm : Theme.space-md;
+        padding-right: root.text == "" ? Theme.space-md-sm : Theme.space-md;
         padding-top: Theme.space-sm;
         padding-bottom: Theme.space-sm;
+        spacing: Theme.space-sm;
         alignment: center;
-        Text {
+
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            AppIcon {
+                name: root.icon;
+                size: Theme.icon-md;
+                tint: root.fg-color;
+            }
+        }
+        if root.text != "": Text {
             text: root.text;
             wrap: word-wrap;
             font-size: Theme.text-body;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
-            color: !root.enabled ? Theme.disabled-content
-                : root.kind == "primary" ? Theme.on-primary
-                : root.kind == "text" ? Theme.primary
-                : Theme.on-surface;
+            color: root.fg-color;
         }
     }
 }

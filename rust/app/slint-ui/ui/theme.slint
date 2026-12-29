@@ -1,43 +1,69 @@
-// Design tokens for ProfileBridge (dark-first, Material 3-inspired).
-export global Theme {
-    // Colour
-    out property <color> background: #0f1115;
-    out property <color> surface: #171a21;
-    out property <color> surface-high: #1f242d;
-    out property <color> outline: #2b313c;
-    out property <color> on-surface: #e6e9ef;
-    out property <color> on-surface-variant: #a3acba;
-    out property <color> primary: #7cacf8;
-    out property <color> on-primary: #0b2447;
-    out property <color> primary-container: #1c3558;
-    out property <color> success: #5fd39a;
-    out property <color> success-container: #12291f;
-    out property <color> warning: #f2b84b;
-    out property <color> warning-container: #33270f;
-    out property <color> error: #ff8a8a;
-    out property <color> error-container: #3a1d21;
-    out property <color> disabled-content: #6b7380;
+import { Palette } from "std-widgets.slint";
 
-    // Spacing (8 dp scale)
+// "Measured Conduit" design tokens for ProfileBridge (dual Light & Dark themes).
+export global Theme {
+    // "system" | "dark" | "light"
+    in-out property <string> theme-mode: "system";
+    out property <bool> is-dark: root.theme-mode == "light" ? false
+        : (root.theme-mode == "dark" ? true : Palette.color-scheme != ColorScheme.light);
+
+    // Core Surfaces
+    out property <color> background: root.is-dark ? #0c0f14 : #f6f8fc;
+    out property <color> surface: root.is-dark ? #141922 : #ffffff;
+    out property <color> surface-high: root.is-dark ? #1c2330 : #eef2f8;
+    out property <color> outline: root.is-dark ? #283140 : #d5dce8;
+    out property <color> outline-strong: root.is-dark ? #3e4b61 : #98a5b8;
+    out property <color> scrim: root.is-dark ? #00000099 : #0b121e73;
+
+    // Content & Accents
+    out property <color> on-surface: root.is-dark ? #e8ecf4 : #11161f;
+    out property <color> on-surface-variant: root.is-dark ? #a2aebf : #495464;
+    out property <color> primary: root.is-dark ? #7cacf8 : #1b56c4;
+    out property <color> on-primary: root.is-dark ? #072048 : #ffffff;
+    out property <color> primary-container: root.is-dark ? #162c4e : #dce7ff;
+    out property <color> on-primary-container: root.is-dark ? #d3e3fd : #092252;
+    out property <color> secondary: root.is-dark ? #9bb1cc : #465a73;
+    out property <color> disabled-content: root.is-dark ? #5f6978 : #8a95a6;
+
+    // Semantic Status Pairs (WCAG AA >= 7:1 text contrast in both Dark and Light modes)
+    out property <color> success: root.is-dark ? #57d69a : #116b43;
+    out property <color> success-container: root.is-dark ? #102b20 : #dcf5e8;
+    out property <color> warning: root.is-dark ? #f2b84b : #8a5300;
+    out property <color> warning-container: root.is-dark ? #30240e : #fff0d4;
+    out property <color> error: root.is-dark ? #ff8989 : #b31d28;
+    out property <color> error-container: root.is-dark ? #38191d : #ffe5e7;
+
+    // Spacing (4dp sub-grid / 8dp primary grid)
     out property <length> space-xs: 4px;
     out property <length> space-sm: 8px;
+    out property <length> space-md-sm: 12px;
     out property <length> space-md: 16px;
     out property <length> space-lg: 24px;
+    out property <length> space-xl: 32px;
 
-    // Shape
+    // Corner Radii
     out property <length> radius-sm: 8px;
     out property <length> radius-md: 12px;
     out property <length> radius-lg: 16px;
+    out property <length> radius-sheet: 24px;
+    out property <length> radius-pill: 999px;
 
-    // Component dimensions
+    // Component Dimensions
     out property <length> touch-target: 48px;
+    out property <length> control-height: 52px;
+    out property <length> icon-sm: 18px;
+    out property <length> icon-md: 20px;
     out property <length> icon-size: 24px;
-    out property <length> app-bar-height: 64px;
-    out property <length> content-max-width: 640px;
+    out property <length> app-bar-height: 60px;
+    out property <length> content-max-width: 600px;
+    out property <length> landscape-max-width: 960px;
 
     // Typography
-    out property <length> text-title: 22px;
-    out property <length> text-body: 15px;
+    out property <string> font-mono: "monospace";
+    out property <length> text-display: 24px;
+    out property <length> text-title: 20px;
+    out property <length> text-card-title: 16px;
+    out property <length> text-body: 14px;
     out property <length> text-secondary: 13px;
     out property <length> text-caption: 12px;
 

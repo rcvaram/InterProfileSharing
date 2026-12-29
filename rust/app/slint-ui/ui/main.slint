@@ -1,24 +1,37 @@
 import { Theme } from "theme.slint";
 import { AppBar } from "components/app-bar.slint";
+import { ConfirmSheet } from "components/confirm-sheet.slint";
 import { ShareScreen } from "screens/share-screen.slint";
 import { SettingsScreen } from "screens/settings-screen.slint";
+
+export { Theme }
 
 export component MainWindow inherits Window {
     title: "ProfileBridge";
     preferred-width: 412px;
-    preferred-height: 820px;
+    preferred-height: 860px;
     background: Theme.background;
+    forward-focus: root-focus;
 
-    // Navigation: 0 = Share, 1 = Settings
+    init => {
+        root-focus.focus();
+    }
+
+    // Navigation: 0 = Bridge (Share), 1 = Settings
     in-out property <int> active-tab: 0;
 
-    // Engine-reported readiness & diagnostics
+    // Engine-reported readiness & structured diagnostics
     // readiness-level: "ready" | "warning" | "blocked"
     in-out property <string> readiness-level: "ready";
     in-out property <string> readiness-title: "";
     in-out property <string> readiness-detail: "";
     in-out property <string> adb-grant-command: "";
     in-out property <string> profile-info-text: "";
+    in-out property <string> source-profile-label: "User 0";
+    in-out property <string> diag-sdk: "37";
+    in-out property <string> diag-network: "Granted";
+    in-out property <string> diag-cross-user: "Granted";
+    in-out property <string> diag-notifications: "Granted";
 
     // Live engine state
     in-out property <bool> transport-enabled: true;
@@ -26,6 +39,7 @@ export component MainWindow inherits Window {
     in-out property <string> server-summary: "";
     in-out property <bool> remote-server-active: false;
     in-out property <bool> busy: false;
+    in-out property <string> busy-label: "Working…";
 
     // Operation feedback. status-banner-level: "info" | "success" | "error"
     in-out property <string> status-banner: "";
@@ -40,7 +54,12 @@ export component MainWindow inherits Window {
     in-out property <bool> hide-clipboard: false;
     in-out property <string> port-input: "2411";
 
-    // Callbacks into the Rust engine (names unchanged)
+    // Privacy-first unencrypted share confirmation sheet (session-scoped)
+    in-out property <bool> unencrypted-acknowledged: false;
+    // "": closed | "files" | "clipboard" | "text"
+    in-out property <string> pending-unencrypted-action: "";
+
+    // Callbacks into the Rust engine (all existing names preserved)
     callback share-files-clicked();
     callback share-clipboard-clicked();
     callback share-text-submitted(string);
@@ -55,118 +74,200 @@ export component MainWindow inherits Window {
     callback toggle-hide-clipboard(bool);
     callback save-port-clicked(string);
 
-    property <bool> is-landscape: root.width > root.height;
+    property <bool> is-landscape: root.width > root.height && root.width >= 600px;
 
-    VerticalLayout {
+    function request-share-action(kind: string) {
+        if (!root.encryption-enabled && !root.unencrypted-acknowledged) {
+            root.pending-unencrypted-action = kind;
+            return;
+        }
+        root.dispatch-share-action(kind);
+    }
+
+    function dispatch-share-action(kind: string) {
+        if (kind == "files") {
+            root.share-files-clicked();
+        } else if (kind == "clipboard") {
+            root.share-clipboard-clicked();
+        } else if (kind == "text") {
+            root.share-text-submitted(root.draft-text);
+        }
+    }
+
+    // Root FocusScope handles Android System Back (`Key.Back`) and Desktop `Key.Escape`
+    root-focus := FocusScope {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
-        // Respect system bars and the on-screen keyboard; keep sensible minimums on backends
-        // that report no insets (desktop).
-        padding-top: max(root.safe-area-insets.top, 24px);
-        padding-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height, 8px);
-        padding-left: 0px;
-        padding-right: 0px;
 
-        HorizontalLayout {
-            alignment: center;
-            VerticalLayout {
-                width: min(
-                    root.width - root.safe-area-insets.left - root.safe-area-insets.right,
-                    root.is-landscape ? 920px : Theme.content-max-width
-                );
+        key-pressed(event) => {
+            if (event.text == Key.Back || event.text == Key.Escape) {
+                if (root.pending-unencrypted-action != "") {
+                    root.pending-unencrypted-action = "";
+                    return accept;
+                }
+                if (root.active-tab != 0) {
+                    root.status-banner = "";
+                    root.active-tab = 0;
+                    return accept;
+                }
+            }
+            return reject;
+        }
 
-                AppBar {
-                    title: root.active-tab == 0 ? "ProfileBridge" : "Settings";
-                    subtitle: root.active-tab == 0
-                        ? (root.encryption-enabled ? "Authenticated encryption is on" : "Encryption is off")
-                        : "";
-                    action-text: root.active-tab == 0 ? "Settings" : "Back";
-                    action => {
-                        root.status-banner = "";
-                        root.active-tab = root.active-tab == 0 ? 1 : 0;
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            // Respect Android status bar, navigation bar, and software keyboard insets
+            padding-top: max(root.safe-area-insets.top, 24px);
+            padding-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height, 8px);
+            padding-left: 0px;
+            padding-right: 0px;
+
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(
+                        root.width - root.safe-area-insets.left - root.safe-area-insets.right,
+                        root.is-landscape ? Theme.landscape-max-width : Theme.content-max-width
+                    );
+
+                    AppBar {
+                        title: root.active-tab == 0 ? "ProfileBridge" : "Settings";
+                        show-back: root.active-tab != 0;
+                        encryption-enabled: root.encryption-enabled;
+                        show-security-chip: root.active-tab == 0;
+                        navigate-action => {
+                            root.status-banner = "";
+                            root.active-tab = root.active-tab == 0 ? 1 : 0;
+                        }
+                        security-chip-clicked => {
+                            root.status-banner = "";
+                            root.active-tab = 1;
+                        }
+                    }
+
+                    if root.active-tab == 0: ShareScreen {
+                        vertical-stretch: 1;
+                        source-profile-label: root.source-profile-label;
+                        port-label: root.port-input;
+                        readiness-level: root.readiness-level;
+                        readiness-title: root.readiness-title;
+                        readiness-detail: root.readiness-detail;
+                        encryption-enabled: root.encryption-enabled;
+                        hide-clipboard: root.hide-clipboard;
+                        transport-enabled: root.transport-enabled;
+                        busy: root.busy;
+                        busy-label: root.busy-label;
+                        server-running: root.server-running;
+                        server-summary: root.server-summary;
+                        remote-server-active: root.remote-server-active;
+                        landscape: root.is-landscape;
+                        banner: root.status-banner;
+                        banner-level: root.status-banner-level;
+                        draft-text <=> root.draft-text;
+                        open-settings => {
+                            root.status-banner = "";
+                            root.active-tab = 1;
+                        }
+                        dismiss-banner => {
+                            root.status-banner = "";
+                        }
+                        files => {
+                            root.request-share-action("files");
+                        }
+                        clipboard => {
+                            root.request-share-action("clipboard");
+                        }
+                        text-submitted(_t) => {
+                            root.request-share-action("text");
+                        }
+                        check-remote => {
+                            root.check-remote-clicked();
+                        }
+                        stop-local => {
+                            root.stop-local-server-clicked();
+                        }
+                        stop-remote => {
+                            root.stop-remote-server-clicked();
+                        }
+                    }
+
+                    if root.active-tab == 1: SettingsScreen {
+                        vertical-stretch: 1;
+                        source-profile-label: root.source-profile-label;
+                        diag-sdk: root.diag-sdk;
+                        diag-network: root.diag-network;
+                        diag-cross-user: root.diag-cross-user;
+                        diag-notifications: root.diag-notifications;
+                        readiness-level: root.readiness-level;
+                        readiness-title: root.readiness-title;
+                        readiness-detail: root.readiness-detail;
+                        adb-grant-command: root.adb-grant-command;
+                        profile-info-text: root.profile-info-text;
+                        busy: root.busy;
+                        busy-label: root.busy-label;
+                        server-running: root.server-running;
+                        encryption-enabled: root.encryption-enabled;
+                        password-configured: root.password-configured;
+                        hide-clipboard: root.hide-clipboard;
+                        banner: root.status-banner;
+                        banner-level: root.status-banner-level;
+                        password-input <=> root.password-input;
+                        port-input <=> root.port-input;
+                        dismiss-banner => {
+                            root.status-banner = "";
+                        }
+                        save-password(p) => {
+                            root.save-password-clicked(p);
+                        }
+                        toggle-encryption(v) => {
+                            root.toggle-encryption(v);
+                        }
+                        toggle-hide-clipboard(v) => {
+                            root.toggle-hide-clipboard(v);
+                        }
+                        save-port(p) => {
+                            root.save-port-clicked(p);
+                        }
+                        copy-adb-command => {
+                            root.copy-adb-command-clicked();
+                        }
+                        refresh-status => {
+                            root.refresh-status-clicked();
+                        }
                     }
                 }
+            }
+        }
 
-                if root.active-tab == 0: ShareScreen {
-                    vertical-stretch: 1;
-                    readiness-level: root.readiness-level;
-                    readiness-title: root.readiness-title;
-                    readiness-detail: root.readiness-detail;
-                    transport-enabled: root.transport-enabled;
-                    busy: root.busy;
-                    server-running: root.server-running;
-                    server-summary: root.server-summary;
-                    remote-server-active: root.remote-server-active;
-                    landscape: root.is-landscape;
-                    banner: root.status-banner;
-                    banner-level: root.status-banner-level;
-                    draft-text <=> root.draft-text;
-                    open-settings => {
-                        root.status-banner = "";
-                        root.active-tab = 1;
-                    }
-                    dismiss-banner => {
-                        root.status-banner = "";
-                    }
-                    files => {
-                        root.share-files-clicked();
-                    }
-                    clipboard => {
-                        root.share-clipboard-clicked();
-                    }
-                    text-submitted(t) => {
-                        root.share-text-submitted(t);
-                    }
-                    check-remote => {
-                        root.check-remote-clicked();
-                    }
-                    stop-local => {
-                        root.stop-local-server-clicked();
-                    }
-                    stop-remote => {
-                        root.stop-remote-server-clicked();
-                    }
-                }
-
-                if root.active-tab == 1: SettingsScreen {
-                    vertical-stretch: 1;
-                    readiness-level: root.readiness-level;
-                    readiness-title: root.readiness-title;
-                    readiness-detail: root.readiness-detail;
-                    adb-grant-command: root.adb-grant-command;
-                    profile-info-text: root.profile-info-text;
-                    busy: root.busy;
-                    encryption-enabled: root.encryption-enabled;
-                    password-configured: root.password-configured;
-                    hide-clipboard: root.hide-clipboard;
-                    banner: root.status-banner;
-                    banner-level: root.status-banner-level;
-                    password-input <=> root.password-input;
-                    port-input <=> root.port-input;
-                    dismiss-banner => {
-                        root.status-banner = "";
-                    }
-                    save-password(p) => {
-                        root.save-password-clicked(p);
-                    }
-                    toggle-encryption(v) => {
-                        root.toggle-encryption(v);
-                    }
-                    toggle-hide-clipboard(v) => {
-                        root.toggle-hide-clipboard(v);
-                    }
-                    save-port(p) => {
-                        root.save-port-clicked(p);
-                    }
-                    copy-adb-command => {
-                        root.copy-adb-command-clicked();
-                    }
-                    refresh-status => {
-                        root.refresh-status-clicked();
-                    }
-                }
+        if root.pending-unencrypted-action != "": ConfirmSheet {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            bottom-inset: max(root.safe-area-insets.bottom, 20px);
+            icon: "unlock";
+            title: "Share without encryption?";
+            body: "Authenticated encryption is off in this profile. While sharing is active, co-resident apps with Network permission could connect to 127.0.0.1:" + root.port-input + ".";
+            primary-text: "Set sharing password";
+            secondary-text: "Share without encryption";
+            primary-clicked => {
+                root.pending-unencrypted-action = "";
+                root.status-banner = "";
+                root.active-tab = 1;
+            }
+            secondary-clicked => {
+                let act = root.pending-unencrypted-action;
+                root.pending-unencrypted-action = "";
+                root.unencrypted-acknowledged = true;
+                root.dispatch-share-action(act);
+            }
+            dismissed => {
+                root.pending-unencrypted-action = "";
             }
         }
     }

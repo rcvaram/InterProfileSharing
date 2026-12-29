@@ -1,0 +1,81 @@
+import { Theme } from "../theme.slint";
+
+// Uniform 24x24 vector icon set with 1.8dp stroke weight.
+export component AppIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint: Theme.on-surface;
+    in property <length> size: Theme.icon-md;
+
+    width: root.size;
+    height: root.size;
+    background: transparent;
+
+    pure function icon-commands(n: string) -> string {
+        if (n == "lock") {
+            return "M 7 11 L 7 8 C 7 5.24 9.24 3 12 3 C 14.76 3 17 5.24 17 8 L 17 11 M 6 11 L 18 11 C 19.1 11 20 11.9 20 13 L 20 19 C 20 20.1 19.1 21 18 21 L 6 21 C 4.9 21 4 20.1 4 19 L 4 13 C 4 11.9 4.9 11 6 11 Z M 12 15 L 12 17.5";
+        }
+        if (n == "unlock") {
+            return "M 7 11 L 7 8 C 7 5.24 9.24 3 12 3 C 14.2 3 16.06 4.42 16.74 6.4 M 6 11 L 18 11 C 19.1 11 20 11.9 20 13 L 20 19 C 20 20.1 19.1 21 18 21 L 6 21 C 4.9 21 4 20.1 4 19 L 4 13 C 4 11.9 4.9 11 6 11 Z";
+        }
+        if (n == "file") {
+            return "M 14 3 L 7 3 C 5.9 3 5 3.9 5 5 L 5 19 C 5 20.1 5.9 21 7 21 L 17 21 C 18.1 21 19 20.1 19 19 L 19 8 L 14 3 Z M 14 3 L 14 8 L 19 8 M 9 13 L 15 13 M 9 17 L 13 17";
+        }
+        if (n == "clipboard") {
+            return "M 9 3.5 L 15 3.5 L 15 6.5 L 9 6.5 Z M 9 5 L 7 5 C 5.9 5 5 5.9 5 7 L 5 19 C 5 20.1 5.9 21 7 21 L 17 21 C 18.1 21 19 20.1 19 19 L 19 7 C 19 5.9 18.1 5 17 5 L 15 5 M 9 12 L 15 12 M 9 16 L 13 16";
+        }
+        if (n == "link") {
+            return "M 9 15 L 15 9 M 11 6 L 13 4 C 14.7 2.3 17.3 2.3 19 4 L 20 5 C 21.7 6.7 21.7 9.3 20 11 L 18 13 M 13 18 L 11 20 C 9.3 21.7 6.7 21.7 5 20 L 4 19 C 2.3 17.3 2.3 14.7 4 13 L 6 11";
+        }
+        if (n == "inbox") {
+            return "M 4 14 L 4 18 C 4 19.1 4.9 20 6 20 L 18 20 C 19.1 20 20 19.1 20 18 L 20 14 M 12 4 L 12 15 M 8 11 L 12 15 L 16 11";
+        }
+        if (n == "settings") {
+            return "M 4 7 L 10 7 M 14 7 L 20 7 M 12 5 C 13.1 5 14 5.9 14 7 C 14 8.1 13.1 9 12 9 C 10.9 9 10 8.1 10 7 C 10 5.9 10.9 5 12 5 Z M 4 17 L 14 17 M 18 17 L 20 17 M 16 15 C 17.1 15 18 15.9 18 17 C 18 18.1 17.1 19 16 19 C 14.9 19 14 18.1 14 17 C 14 15.9 14.9 15 16 15 Z";
+        }
+        if (n == "back") {
+            return "M 19 12 L 5 12 M 11 6 L 5 12 L 11 18";
+        }
+        if (n == "check") {
+            return "M 5 12.5 L 9.5 17 L 19 7.5";
+        }
+        if (n == "warning") {
+            return "M 12 4 L 21 19.5 L 3 19.5 Z M 12 10 L 12 14 M 12 16.5 L 12 17.3";
+        }
+        if (n == "error") {
+            return "M 12 3 C 16.97 3 21 7.03 21 12 C 21 16.97 16.97 21 12 21 C 7.03 21 3 16.97 3 12 C 3 7.03 7.03 3 12 3 Z M 12 7.5 L 12 13 M 12 16 L 12 16.8";
+        }
+        if (n == "stop") {
+            return "M 12 3 C 16.97 3 21 7.03 21 12 C 21 16.97 16.97 21 12 21 C 7.03 21 3 16.97 3 12 C 3 7.03 7.03 3 12 3 Z M 9.5 9.5 L 14.5 9.5 L 14.5 14.5 L 9.5 14.5 Z";
+        }
+        if (n == "copy") {
+            return "M 9 9 L 19 9 L 19 19 L 9 19 Z M 5 15 L 5 5 L 15 5";
+        }
+        if (n == "refresh") {
+            return "M 19 8 C 17.6 5.6 15 4 12 4 C 7.58 4 4 7.58 4 12 C 4 16.42 7.58 20 12 20 C 15.73 20 18.86 17.45 19.75 14 M 19 3.5 L 19 8 L 14.5 8";
+        }
+        if (n == "eye") {
+            return "M 2.5 12 C 4.8 7.4 8.1 5 12 5 C 15.9 5 19.2 7.4 21.5 12 C 19.2 16.6 15.9 19 12 19 C 8.1 19 4.8 16.6 2.5 12 Z M 12 9 C 13.66 9 15 10.34 15 12 C 15 13.66 13.66 15 12 15 C 10.34 15 9 13.66 9 12 C 9 10.34 10.34 9 12 9 Z";
+        }
+        if (n == "eye-off") {
+            return "M 2.5 12 C 4.8 7.4 8.1 5 12 5 C 15.9 5 19.2 7.4 21.5 12 C 19.2 16.6 15.9 19 12 19 C 8.1 19 4.8 16.6 2.5 12 Z M 4 4 L 20 20";
+        }
+        if (n == "close") {
+            return "M 7 7 L 17 17 M 17 7 L 7 17";
+        }
+        // Default: bridge arch + two nodes
+        return "M 5 16 C 5 7 19 7 19 16 M 5 13 C 6.66 13 8 14.34 8 16 C 8 17.66 6.66 19 5 19 C 3.34 19 2 17.66 2 16 C 2 14.34 3.34 13 5 13 Z M 19 13 C 20.66 13 22 14.34 22 16 C 22 17.66 20.66 19 19 19 C 17.34 19 16 17.66 16 16 C 16 14.34 17.34 13 19 13 Z";
+    }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon-commands(root.name);
+        stroke: root.tint;
+        stroke-width: 1.8px;
+        fill: transparent;
+    }
+}

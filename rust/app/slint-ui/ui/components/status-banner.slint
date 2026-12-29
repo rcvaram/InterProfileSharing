@@ -1,8 +1,8 @@
 import { Theme } from "../theme.slint";
 import { AppButton } from "app-button.slint";
+import { AppIcon } from "icons.slint";
 
-// Engine-reported transport readiness (not peer availability).
-// `level`: "ready" | "warning" | "blocked".
+// Engine-reported transport readiness banner used inside Settings -> Diagnostics.
 export component StatusBanner inherits Rectangle {
     in property <string> level;
     in property <string> title;
@@ -12,18 +12,30 @@ export component StatusBanner inherits Rectangle {
 
     background: Theme.level-container(root.level);
     border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.level-color(root.level).transparentize(0.6);
+    min-height: inner-layout.min-height;
+
     accessible-role: text;
     accessible-label: root.title + ". " + root.detail;
 
-    HorizontalLayout {
-        spacing: 0px;
-        Rectangle {
-            width: 4px;
-            background: Theme.level-color(root.level);
+    inner-layout := HorizontalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-md-sm;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            AppIcon {
+                name: root.level == "blocked" ? "error"
+                    : (root.level == "warning" ? "warning" : "check");
+                size: Theme.icon-md;
+                tint: Theme.level-color(root.level);
+            }
         }
+
         VerticalLayout {
             horizontal-stretch: 1;
-            padding: Theme.space-md;
             spacing: Theme.space-xs;
             Text {
                 text: root.title;

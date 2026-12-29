@@ -1,0 +1,126 @@
+import { Theme } from "../theme.slint";
+import { AppButton } from "app-button.slint";
+import { AppIcon } from "icons.slint";
+
+// Modal confirmation bottom sheet for privacy-sensitive actions (e.g. sharing while encryption is off).
+export component ConfirmSheet inherits Rectangle {
+    in property <string> icon: "warning";
+    in property <string> title;
+    in property <string> body;
+    in property <string> primary-text;
+    in property <string> secondary-text;
+    in property <length> bottom-inset: 16px;
+    callback primary-clicked();
+    callback secondary-clicked();
+    callback dismissed();
+
+    background: Theme.scrim;
+
+    // Scrim tap dismisses the sheet
+    TouchArea {
+        clicked => {
+            root.dismissed();
+        }
+    }
+
+    VerticalLayout {
+        alignment: end;
+        HorizontalLayout {
+            alignment: center;
+            sheet := Rectangle {
+                width: min(root.width, Theme.content-max-width);
+                min-height: sheet-layout.min-height;
+                background: Theme.surface;
+                border-top-left-radius: Theme.radius-sheet;
+                border-top-right-radius: Theme.radius-sheet;
+                border-width: 1px;
+                border-color: Theme.outline;
+
+                // Block scrim taps inside the sheet body
+                TouchArea {}
+
+                sheet-layout := VerticalLayout {
+                    padding-top: Theme.space-md-sm;
+                    padding-left: Theme.space-lg;
+                    padding-right: Theme.space-lg;
+                    padding-bottom: max(root.bottom-inset, Theme.space-lg);
+                    spacing: Theme.space-md;
+
+                    // Drag/sheet handle indicator
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 36px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.outline-strong;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Theme.space-md-sm;
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 2px;
+                            Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                border-radius: Theme.radius-md;
+                                background: Theme.warning-container;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        AppIcon {
+                                            name: root.icon;
+                                            size: 22px;
+                                            tint: Theme.warning;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.space-xs;
+                            Text {
+                                text: root.title;
+                                color: Theme.on-surface;
+                                font-size: 18px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                            }
+                            Text {
+                                text: root.body;
+                                color: Theme.on-surface-variant;
+                                font-size: Theme.text-body;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: Theme.space-sm;
+                        AppButton {
+                            text: root.primary-text;
+                            icon: "lock";
+                            kind: "primary";
+                            prominent: true;
+                            clicked => {
+                                root.primary-clicked();
+                            }
+                        }
+                        AppButton {
+                            text: root.secondary-text;
+                            kind: "tonal";
+                            clicked => {
+                                root.secondary-clicked();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 
-// Reflects engine state via `checked`; emits the *requested* value through `toggled`.
+// Material 3-inspired switch row with guaranteed >=48dp touch target and wrapped multi-line height propagation.
 export component SwitchRow inherits Rectangle {
     in property <string> title;
     in property <string> detail;
@@ -39,7 +39,8 @@ export component SwitchRow inherits Rectangle {
             Text {
                 text: root.title;
                 color: root.enabled ? Theme.on-surface : Theme.disabled-content;
-                font-size: Theme.text-body;
+                font-size: Theme.text-card-title;
+                font-weight: 600;
                 wrap: word-wrap;
             }
             if root.detail != "": Text {
@@ -56,15 +57,19 @@ export component SwitchRow inherits Rectangle {
                 height: 32px;
                 border-radius: 16px;
                 background: !root.enabled ? Theme.surface-high
-                    : root.checked ? Theme.primary : Theme.outline;
+                    : root.checked ? Theme.primary : Theme.surface-high;
+                border-width: root.checked ? 0px : 2px;
+                border-color: !root.enabled ? Theme.outline : Theme.outline-strong;
+                animate background { duration: 120ms; }
                 Rectangle {
-                    width: 24px;
-                    height: 24px;
+                    width: root.checked ? 24px : 18px;
+                    height: root.checked ? 24px : 18px;
                     border-radius: 12px;
-                    y: 4px;
-                    x: root.checked ? 24px : 4px;
-                    background: root.checked ? Theme.on-primary : Theme.on-surface-variant;
-                    animate x { duration: 120ms; }
+                    y: root.checked ? 4px : 7px;
+                    x: root.checked ? 24px : 7px;
+                    background: !root.enabled ? Theme.disabled-content
+                        : root.checked ? Theme.on-primary : Theme.outline-strong;
+                    animate x, y, width, height { duration: 120ms; }
                 }
             }
         }
