@@ -1,4 +1,4 @@
-# IPS UI redesign — audit, UX spec and design system
+# ProfileBridge UI redesign — audit, UX spec and design system
 
 Scope: presentation layer only (`rust/app/slint-ui/ui/**`, plus banner-level plumbing in
 `ui_binding.rs`). Engine, Android bridge, protocol, permissions and security behaviour are unchanged.
@@ -48,7 +48,7 @@ Navigation: two destinations, **Share** (default) and **Settings** (app-bar acti
 
 ### Share (portrait)
 ```
-Inter Profile Sharing                [Settings]
+ProfileBridge                [Settings]
 Authenticated encryption on / off
 ───────────────────────────────────────────────
 [● Status banner: engine title + detail  (Fix in Settings)]

@@ -1,0 +1,5 @@
+ProfileBridge rebrand and GrapheneOS-focused release:
+* Rebranded the application as ProfileBridge across the launcher, app interface, notifications, and store listings.
+* Updated the product identity, icon resources, and localized descriptions.
+* Focused the store description on local, offline sharing between isolated Android profiles.
+* Retained the existing Android application ID to preserve upgrade compatibility and per-profile app data.

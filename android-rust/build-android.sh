@@ -3,14 +3,27 @@ set -euo pipefail
 
 # Pure-Rust Android APK builder (`android:hasCode="false"`, zero Kotlin/Java, zero `.dex` bytecode).
 # Cross-compiles `libips_slint_ui.so` with 16 KB ELF page alignment (NDK r30) and packages
-# `digital.ventral.ips.rust` directly with Android SDK `aapt2`, `zipalign -P 16`, and `apksigner`.
+# ProfileBridge (`digital.ventral.ips.rust`) directly with Android SDK `aapt2`, `zipalign -P 16`, and `apksigner`.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 
-NDK_VERSION="${NDK_VERSION:-30.0.16248370}"
-export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$NDK_VERSION}"
+# On GitHub Actions `ubuntu-latest`, `ANDROID_NDK_ROOT` / `ANDROID_NDK` / `ANDROID_NDK_HOME` are
+# pre-exported pointing to an older NDK (e.g. r27) whose static libc++ ABI does not match Slint's
+# prebuilt Skia archive. Always honor `NDK_VERSION` (or an installed NDK r30) over stale env vars.
+if [ -n "${NDK_VERSION:-}" ]; then
+    export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION"
+else
+    NDK_VERSION="30.0.16248370"
+    if [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+        export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION"
+    else
+        export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/$NDK_VERSION}"
+    fi
+fi
+export ANDROID_NDK="$ANDROID_NDK_ROOT"
+export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
 
 if [ -z "${BUILD_TOOLS_VERSION:-}" ]; then
     for candidate in 37.0.0 36.0.0 35.0.0 34.0.0; do
@@ -51,7 +64,7 @@ export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android34-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 
-echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked) ==="
+echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, release --locked, NDK=$ANDROID_NDK_ROOT) ==="
 (
     cd "$REPO_ROOT/rust"
     cargo build --release --locked -p ips-slint-ui --lib --target aarch64-linux-android
@@ -60,10 +73,34 @@ echo "=== [1/4] Cross-compiling libips_slint_ui.so (aarch64-linux-android, relea
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/var/tmp}/profilebridge-apk.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
+# Release automation can inject a version without modifying the tracked manifest.
+MANIFEST_PATH="$REPO_ROOT/android-rust/AndroidManifest.xml"
+if [ -n "${VERSION_NAME:-}" ] || [ -n "${VERSION_CODE:-}" ]; then
+    : "${VERSION_NAME:?VERSION_NAME is required when overriding the Android version}"
+    : "${VERSION_CODE:?VERSION_CODE is required when overriding the Android version}"
+    if ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+        echo "ERROR: VERSION_CODE must be a positive integer" >&2
+        exit 1
+    fi
+    sed \
+        -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$VERSION_CODE\"/" \
+        -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VERSION_NAME\"/" \
+        "$MANIFEST_PATH" > "$STAGE_DIR/AndroidManifest.xml"
+    MANIFEST_PATH="$STAGE_DIR/AndroidManifest.xml"
+fi
+
 SO_PATH="$STAGE_DIR/apk_root/lib/arm64-v8a/libips_slint_ui.so"
 mkdir -p "$(dirname "$SO_PATH")"
 cp "$REPO_ROOT/rust/target/aarch64-linux-android/release/libips_slint_ui.so" "$SO_PATH"
 "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$SO_PATH"
+
+# Keep the known-good static C++ runtime linkage: this APK must not depend on
+# libc++_shared.so or leave C++ STL symbols unresolved at runtime.
+NEEDED_LIBS="$("$TOOLCHAIN/bin/llvm-readelf" -d "$SO_PATH" | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')"
+if printf '%s\n' "$NEEDED_LIBS" | grep -Fxq 'libc++_shared.so'; then
+    echo "ERROR: libips_slint_ui.so unexpectedly depends on libc++_shared.so; restore the known-good static C++ runtime linkage." >&2
+    exit 1
+fi
 
 UNDEF_STL="$("$TOOLCHAIN/bin/llvm-nm" -u -D "$SO_PATH" | grep '_ZNSt6' || true)"
 if [ -n "$UNDEF_STL" ]; then
@@ -87,7 +124,7 @@ APKSIGNER="$BUILD_TOOLS/apksigner"
 
 AAPT_LINK_ARGS=(
     -I "$ANDROID_JAR"
-    --manifest "$REPO_ROOT/android-rust/AndroidManifest.xml"
+    --manifest "$MANIFEST_PATH"
     -o "$STAGE_DIR/base.apk"
     "$STAGE_DIR/res.zip"
 )
@@ -96,11 +133,11 @@ if [ "$BUILD_TYPE" = "Debug" ]; then
 fi
 "$AAPT2" link "${AAPT_LINK_ARGS[@]}"
 
-# Normalize mtime & strip extra zip attributes (-X) for deterministic uncompressed .so packaging
-TZ=UTC touch -t 198001010000.00 "$SO_PATH"
+# Normalize mtime & strip extra zip attributes (-X) for deterministic uncompressed native libraries.
+find "$STAGE_DIR/apk_root/lib/arm64-v8a" -type f -name '*.so' -exec touch -t 198001010000.00 {} +
 (
     cd "$STAGE_DIR/apk_root"
-    TZ=UTC zip -q -X -0 "$STAGE_DIR/base.apk" lib/arm64-v8a/libips_slint_ui.so
+    TZ=UTC zip -q -X -0 "$STAGE_DIR/base.apk" lib/arm64-v8a/*.so
 )
 
 echo "=== [3/4] Enforcing 16 KB APK page alignment & verifying zero DEX bytecode ==="
@@ -136,7 +173,7 @@ if [ "$BUILD_TYPE" = "Debug" ]; then
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
     fi
-    OUT_APK="$DIST_DIR/ips-rust-debug.apk"
+    OUT_APK="$DIST_DIR/profilebridge-debug.apk"
     cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
     "$APKSIGNER" sign \
         --ks "$DEBUG_KS" \
@@ -150,7 +187,7 @@ if [ "$BUILD_TYPE" = "Debug" ]; then
     "$APKSIGNER" verify "$OUT_APK"
 else
     if [ -n "${IPS_KEYSTORE_PATH:-}" ] && [ -f "${IPS_KEYSTORE_PATH}" ]; then
-        OUT_APK="$DIST_DIR/ips-rust-release.apk"
+        OUT_APK="$DIST_DIR/profilebridge-release.apk"
         cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
         "$APKSIGNER" sign \
             --ks "$IPS_KEYSTORE_PATH" \
@@ -163,7 +200,7 @@ else
             "$OUT_APK"
         "$APKSIGNER" verify "$OUT_APK"
     else
-        OUT_APK="$DIST_DIR/ips-rust-release-unsigned.apk"
+        OUT_APK="$DIST_DIR/profilebridge-release-unsigned.apk"
         cp "$STAGE_DIR/aligned.apk" "$OUT_APK"
     fi
 fi

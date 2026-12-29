@@ -1,0 +1,5 @@
+ProfileBridge 1.0.0 — Initial Release:
+* 100% pure-Rust + Slint application for GrapheneOS (`android:hasCode="false"`, zero Kotlin/Java, zero DEX bytecode, 16 KB page-aligned ARM64 binary).
+* Share single or multiple files directly via Android's document picker or system Share Sheet, plus text, links, and clipboard contents across isolated user profiles.
+* Optional password-based authenticated encryption (Argon2id + X25519-PSK mutual authentication + ChaCha20-Poly1305) with hardware-backed AndroidKeyStore key wrapping.
+* Verified SHA-256 transfers with atomic `MediaStore.Downloads` commits and background profile freeze resilience on Android 17+.

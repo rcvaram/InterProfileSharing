@@ -164,7 +164,7 @@ pub fn bind_window(window: &MainWindow, engine: Arc<AppEngine>) {
             if !snap.adb_grant_command.is_empty() {
                 let res = eng
                     .callbacks()
-                    .copy_text_to_clipboard("IPS ADB Command", &snap.adb_grant_command);
+                    .copy_text_to_clipboard("ProfileBridge ADB Command", &snap.adb_grant_command);
                 if let Some(win) = weak.upgrade() {
                     match res {
                         Ok(()) => set_banner(
@@ -411,5 +411,110 @@ mod tests {
             classify_banner("File selection cancelled."),
             BannerLevel::Info
         ));
+    }
+
+    #[test]
+    fn headless_slint_ui_renders_share_and_settings_in_portrait_and_landscape() {
+        use crate::engine::DesktopPlatformCallbacks;
+        use ips_crypto::KdfParams;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Platform, WindowAdapter, WindowEvent};
+        use slint::Rgb8Pixel;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        thread_local! {
+            static LAST_WIN: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+        }
+
+        struct HeadlessPlatform;
+        impl Platform for HeadlessPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                let win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+                LAST_WIN.with(|slot| *slot.borrow_mut() = Some(win.clone()));
+                Ok(win)
+            }
+        }
+
+        let _ = slint::platform::set_platform(Box::new(HeadlessPlatform));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let fast_kdf = KdfParams {
+            m_cost_kib: 8_192,
+            t_cost: 1,
+            p_cost: 1,
+        };
+        let engine = AppEngine::new(
+            tmp.path().to_path_buf(),
+            Arc::new(DesktopPlatformCallbacks::default()),
+            fast_kdf,
+        )
+        .unwrap();
+
+        let main_win = MainWindow::new().unwrap();
+        assert_eq!(main_win.get_active_tab(), 0);
+        bind_window(&main_win, engine.clone());
+        main_win.show().unwrap();
+
+        let sw_win = LAST_WIN
+            .with(|slot| slot.borrow().clone())
+            .expect("MinimalSoftwareWindow created");
+
+        let dump_dir = std::env::var("PROFILEBRIDGE_DUMP_RAW_SCREENSHOTS").ok();
+
+        let render_frame = |w: u32, h: u32, sf: f32, tag: &str| {
+            sw_win.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: sf });
+            sw_win.set_size(slint::PhysicalSize::new(w, h));
+            slint::platform::update_timers_and_animations();
+            let mut pixels = vec![Rgb8Pixel::new(0, 0, 0); (w * h) as usize];
+            sw_win.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, w as usize);
+            });
+            // Verify actual UI glyphs & surfaces were rasterized (not a blank buffer).
+            let distinct = pixels
+                .iter()
+                .step_by(97)
+                .filter(|p| p.r != pixels[0].r || p.g != pixels[0].g || p.b != pixels[0].b)
+                .count();
+            assert!(distinct > 50, "frame {tag} appeared blank");
+
+            if let Some(dir) = &dump_dir {
+                let mut raw = Vec::with_capacity(pixels.len() * 3);
+                for p in &pixels {
+                    raw.push(p.r);
+                    raw.push(p.g);
+                    raw.push(p.b);
+                }
+                let path = std::path::Path::new(dir).join(format!("{tag}_{w}x{h}.rgb"));
+                std::fs::write(path, raw).unwrap();
+            }
+        };
+
+        // 1. Default Share screen (portrait 1080x2400 @ 2.62x = Pixel 10 Pro)
+        engine
+            .set_sharing_password("profilebridge-demo-key")
+            .unwrap();
+        apply_snapshot(&main_win, &engine.snapshot());
+        render_frame(1080, 2400, 2.62, "01-share-ready");
+
+        // 2. Active outgoing share + success banner
+        main_win.set_server_running(true);
+        main_win.set_server_summary("Sharing 2 files (report.pdf, diagram.png) • 4.2 MiB".into());
+        set_banner(
+            &main_win,
+            BannerLevel::Success,
+            "Active: Sharing 2 files on 127.0.0.1:2411",
+        );
+        render_frame(1080, 2400, 2.62, "02-share-active");
+
+        // 3. Settings screen (Security, Privacy, Transport)
+        main_win.set_status_banner("".into());
+        main_win.set_active_tab(1);
+        render_frame(1080, 2400, 2.62, "03-settings");
+
+        // 4. Landscape responsive two-column Share screen (2400x1080 @ 2.62x)
+        main_win.set_active_tab(0);
+        main_win.set_server_running(false);
+        render_frame(2400, 1080, 2.62, "04-share-landscape");
     }
 }

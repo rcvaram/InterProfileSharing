@@ -1,9 +1,14 @@
-Un semplice strumento per condividere contenuti con altri profili utente Android, con la stessa facilità di condividerli con un'altra app.
+ProfileBridge consente di condividere in modo riservato file, testo, link e contenuti degli appunti tra profili utente Android isolati sullo stesso dispositivo.
 
-I profili utente di Android permettono di isolare le app, consentendo di separare le applicazioni sensibili da quelle meno affidabili. Nessun profilo può accedere alle app, ai dati o ai file di un altro profilo, ma questo significa anche che non esiste un modo semplice per scambiare informazioni tra i profili.
+Puoi mantenere separati i profili personali, di lavoro e gli altri profili, scambiando informazioni solo quando lo desideri. ProfileBridge trasferisce i dati localmente tramite l'interfaccia loopback del dispositivo, senza cloud, server esterni o Google Play Services.
 
-Con questa app puoi scegliere quali contenuti condividere con altri profili sullo stesso dispositivo. Le notifiche dei contenuti condivisi appariranno negli altri profili, permettendo di scaricarli, condividerli o copiarli dal profilo di origine.
+Funzionalità:
+- Condivisione di uno o più file dal menu Condividi di Android.
+- Condivisione di testo, link e contenuti degli appunti.
+- Ricezione degli elementi tramite notifiche Android nel profilo di destinazione.
+- Protezione facoltativa dei trasferimenti con crittografia autenticata basata su password.
+- Arresto di una sessione attiva da entrambi i profili partecipanti.
 
-Tutta la comunicazione tra i profili avviene localmente senza connessione Internet, senza server e senza servizi di terze parti.
+Progettato per GrapheneOS e dispositivi Android con più profili utente. Su GrapheneOS con Android 17 o versioni successive potrebbe essere necessario concedere una volta un'autorizzazione tramite ADB. Consulta le istruzioni di installazione nel repository ProfileBridge.
 
-Niente pubblicità. Niente tracciamento. Niente acquisti in-app. Software open source gratuito.
+Nessuna pubblicità. Nessun tracciamento. Nessun acquisto in-app. Software libero e open source.
